@@ -1,0 +1,3322 @@
+import {
+  BossEntity,
+  DialogueEntry,
+  EnemyEntity,
+  FloatingBark,
+  GameState,
+  HudSnapshot,
+  InputState,
+  Khan2Phase,
+  LevelDef,
+  OnagerEntity,
+  Particle,
+  PlatformDef,
+  PlayerEntity,
+  ProjectileEntity,
+  PrologueNpcEntity,
+  RamGuardianEntity,
+  RamTrackPoint,
+  RelicDef,
+  RelicId,
+  StagePropDef,
+} from './types';
+import { generateKhanInstance, GROUND_Y, LEVELS } from './levels';
+import { RELICS, rollRelicChoices } from './relics';
+import { BOSS_INTRO_DIALOGUES, BOSS_VICTORY_DIALOGUES, ENEMY_BARKS, KHAN1_COMBAT_BARKS, KHAN1_DAWN_DIALOGUES, KHAN2_DIALOGUES, PROLOGUE_DIALOGUES, ROSTAM_BARKS } from './dialogues';
+import { soundEngine } from './audio';
+
+export const VIRTUAL_WIDTH = 480;
+export const VIRTUAL_HEIGHT = 270;
+export const SLEEPING_ROSTAM_X = 128;
+const GRAVITY = 780;
+const BASE_PLAYER_SPEED = 138;
+const JUMP_VELOCITY = -320;
+const COYOTE_DURATION = 0.11;
+const JUMP_BUFFER_DURATION = 0.12;
+const ATTACK_BUFFER_DURATION = 0.14;
+const MAX_PARTICLES = 140;
+const MAX_PROJECTILES = 36;
+
+export class GameEngine {
+  public state: GameState = 'title';
+  public khanIndex: number = 0;
+  public highestReachedStage: number = 0;
+  public runSeed: number = 1389;
+  public level: LevelDef = LEVELS[0];
+  public platforms: PlatformDef[] = [];
+  public props: StagePropDef[] = [];
+
+  public player: PlayerEntity;
+  public playerGhostHp: number = 5;
+  public lastSafeX: number = 56;
+  public enemies: EnemyEntity[] = [];
+  public boss: BossEntity;
+  public bossArenaLocked: boolean = false;
+  public ram: RamGuardianEntity;
+
+  // Stage 0 Prologue State (Zabolestan Farewell -> Mounted Steppe Hunt -> Reedbed Camp)
+  public prologuePhase: 'courtyard' | 'hunt' | 'camp' | 'sleep_fade' = 'courtyard';
+  public prologueTimer: number = 0;
+  public prologueNpcs: PrologueNpcEntity[] = [];
+  public onagers: OnagerEntity[] = [];
+  public onagerHunted: boolean = false;
+  public fireLit: boolean = false;
+  public gateMounted: boolean = false;
+
+  // Stage 1 (Khan I): Playable Rakhsh Defense & Dawn Cutscene State
+  public slumberHp: number = 3;
+  public maxSlumberHp: number = 3;
+  public slumberFlashTimer: number = 0;
+  public dawnCutsceneTimer: number = 0;
+  public dawnCutscenePhase: 'none' | 'reproach' | 'groom' = 'none';
+
+  // Stage 2 (Khan II): Thirst Survival, Scripted Prayer/Collapse, Ram Tracking & Oasis Camp
+  public khan2Phase: Khan2Phase = 'march';
+  public khan2Timer: number = 0;
+  public ramTracks: RamTrackPoint[] = [];
+  public rakhshWashed: boolean = false;
+
+  // Roguelike Progression & Relics
+  public relics: RelicDef[] = [];
+  public pendingRelicChoices: RelicDef[] = [];
+  public kills: number = 0;
+
+  // Lore-Accurate Shahnameh Dialogues & Diegetic Battle Barks
+  public dialogueQueue: DialogueEntry[] = [];
+  public activeDialogue: DialogueEntry | null = null;
+  public dialogueTimer: number = 0;
+  public floatingBarks: FloatingBark[] = [];
+  private barkIdCounter: number = 1;
+
+  // Pre-allocated Zero-GC pools
+  public particles: Particle[] = [];
+  public particleCursor: number = 0;
+  public projectiles: ProjectileEntity[] = [];
+  public projectileCursor: number = 0;
+
+  // Camera & Juice
+  public cameraX: number = 0;
+  public cameraTrauma: number = 0;
+  public hitstopTimer: number = 0;
+  public worldTime: number = 0;
+  public stageTime: number = 0;
+  public score: number = 0;
+  public bestScore: number = 0;
+  public damageTaken: number = 0;
+  public outcome: 'none' | 'stage_clear' | 'campaign_victory' | 'defeat' = 'none';
+  public outcomeDelayTimer: number = 0;
+  public mechanicBanner: string | null = null;
+  public mechanicBannerTimer: number = 0;
+
+  public frozenSnapshot: HudSnapshot | null = null;
+
+  constructor() {
+    for (let i = 0; i < MAX_PARTICLES; i++) {
+      this.particles.push({
+        active: false,
+        x: 0,
+        y: 0,
+        vx: 0,
+        vy: 0,
+        size: 2,
+        color: '#d4a243',
+        life: 0,
+        maxLife: 1,
+        gravity: 0,
+      });
+    }
+    for (let i = 0; i < MAX_PROJECTILES; i++) {
+      this.projectiles.push({
+        active: false,
+        fromPlayer: false,
+        kind: 'arrow',
+        x: 0,
+        y: 0,
+        vx: 0,
+        vy: 0,
+        r: 4,
+        damage: 1,
+        life: 0,
+        maxLife: 1,
+        color: '#d4a243',
+      });
+    }
+    this.player = this.createInitialPlayer();
+    this.boss = this.createBoss(LEVELS[0]);
+    this.ram = this.createInitialRam(false);
+    this.loadStage(0, false, false);
+  }
+
+  public hasRelic(id: RelicId): boolean {
+    return this.relics.some((r) => r.id === id);
+  }
+
+  private get khanDepth(): number {
+    return Math.max(0, this.level.khanNumber - 1);
+  }
+
+  /** Patrol bounds for an enemy: the solid ground segment under x (minus a small edge margin). */
+  private ledgeBoundsFor(x: number): { minX?: number; maxX?: number } {
+    const seg = this.level.platforms.find(
+      (pl) => pl.kind === 'solid' && pl.y === GROUND_Y && x >= pl.x && x <= pl.x + pl.w
+    );
+    if (!seg) return {};
+    const maxEdge = seg.x + seg.w >= this.level.levelWidth ? this.level.levelWidth - 20 : seg.x + seg.w - 6;
+    return { minX: seg.x + 6, maxX: maxEdge - 20 };
+  }
+
+  private createInitialPlayer(): PlayerEntity {
+    return {
+      x: 56,
+      y: GROUND_Y - 36,
+      vx: 0,
+      vy: 0,
+      w: 22,
+      h: 36,
+      facing: 1,
+      grounded: true,
+      airJumpsLeft: 0,
+      maxAirJumps: 0,
+      coyoteTimer: 0,
+      jumpBufferTimer: 0,
+      attackBufferTimer: 0,
+      hp: 5,
+      maxHp: 5,
+      flasks: 2,
+      maxFlasks: 2,
+      spirit: 100,
+      maxSpirit: 100,
+      desertHeat: 0,
+      invulnTimer: 0,
+      hitFlashTimer: 0,
+      scaleX: 1,
+      scaleY: 1,
+      walkDist: 0,
+      attackPhase: 'none',
+      attackTimer: 0,
+      attackCombo: 0,
+      attackCount: 0,
+      plunging: false,
+      mythicActiveTimer: 0,
+      mythicCastTimer: 0,
+      mythicCooldown: 0,
+      furyTimer: 0,
+      mountedTimer: 0,
+      lassoTarget: null,
+      usedRevive: false,
+    };
+  }
+
+  private createInitialRam(active: boolean): RamGuardianEntity {
+    return {
+      active,
+      x: 118,
+      y: GROUND_Y - 26,
+      vx: 0,
+      vy: 0,
+      w: 28,
+      h: 26,
+      facing: 1,
+      state: 'idle',
+      animTime: 0,
+      stateTimer: 0.4,
+      chargeTargetX: 118,
+      waypointIndex: 0,
+      auraRadius: 96,
+      barkCooldown: 0,
+      blessedFountains: 0,
+    };
+  }
+
+  public isPlayerInRamSanctuary(): boolean {
+    if (!this.ram.active) return false;
+    const px = this.player.x + this.player.w / 2;
+    const py = this.player.y + this.player.h / 2;
+    const rx = this.ram.x + this.ram.w / 2;
+    const ry = this.ram.y + this.ram.h / 2;
+    return Math.hypot(px - rx, py - ry) <= this.ram.auraRadius;
+  }
+
+  private createBoss(level: LevelDef): BossEntity {
+    const b = level.boss;
+    const initiallyVeiled = b.id === 'div_e_sarab' || b.id === 'azhdaha' || b.id === 'jadugar';
+    const scaledMaxHp = Math.round(b.maxHp * (1 + (level.khanNumber - 1) * 0.1));
+    return {
+      id: b.id,
+      name: b.name,
+      persianName: b.persianName,
+      title: b.title,
+      x: b.x,
+      y: b.y,
+      vx: 0,
+      vy: 0,
+      w: b.w,
+      h: b.h,
+      facing: -1,
+      hp: scaledMaxHp,
+      ghostHp: scaledMaxHp,
+      maxHp: scaledMaxHp,
+      burnTimer: 0,
+      state: 'idle',
+      attackPattern: 0,
+      stateTimer: 1.0,
+      hitFlashTimer: 0,
+      hitReactTimer: 0,
+      animTime: 0,
+      veiled: initiallyVeiled,
+      targetX: b.x - 100,
+      targetY: GROUND_Y,
+      cloneX: null,
+      phase: 1,
+      vanishCount: 0,
+      shielded: b.id === 'arzhang',
+      addSpawned: false,
+    };
+  }
+
+  /** Begin a fresh Roguelike Pilgrimage from Khan I (or explicit stage for testing) with a new seed */
+  public startNewRun(startStageIdx: number = 0, explicitSeed?: number): void {
+    this.runSeed = explicitSeed ?? (Math.floor(Math.random() * 899999) + 100000);
+    this.relics = [];
+    this.pendingRelicChoices = [];
+    this.kills = 0;
+    this.score = 0;
+    this.damageTaken = 0;
+    this.stageTime = 0;
+    this.loadStage(startStageIdx, true, false);
+  }
+
+  public loadStage(stageIdx: number, startPlaying: boolean = true, preserveRunState: boolean = false): void {
+    const clampedIdx = Math.max(0, Math.min(LEVELS.length - 1, stageIdx));
+    this.khanIndex = clampedIdx;
+    this.level = generateKhanInstance(clampedIdx, this.runSeed);
+    this.platforms = this.level.platforms.map((p) => ({ ...p }));
+    this.props = this.level.props.map((p) => ({ ...p }));
+
+    const prevHp = preserveRunState ? Math.min(this.player.maxHp, Math.max(2, this.player.hp + 1)) : 5;
+    const prevMaxHp = preserveRunState ? this.player.maxHp : 5;
+    const prevFlasks = preserveRunState ? Math.min(this.player.maxFlasks, this.player.flasks + 1) : 2;
+    const prevMaxFlasks = preserveRunState ? this.player.maxFlasks : 2;
+    const prevMaxAirJumps = preserveRunState ? this.player.maxAirJumps : 0;
+
+    this.player = this.createInitialPlayer();
+    this.player.hp = prevHp;
+    this.player.maxHp = prevMaxHp;
+    this.player.flasks = prevFlasks;
+    this.player.maxFlasks = prevMaxFlasks;
+    this.player.maxAirJumps = prevMaxAirJumps;
+    this.player.airJumpsLeft = prevMaxAirJumps;
+    this.player.usedRevive = false;
+    this.playerGhostHp = this.player.hp;
+    this.lastSafeX = this.player.x;
+
+    this.boss = this.createBoss(this.level);
+    this.bossArenaLocked = false;
+    this.ram = this.createInitialRam(false);
+    this.pendingRelicChoices = [];
+
+    this.khan2Phase = 'march';
+    this.khan2Timer = 0;
+    this.ramTracks = [];
+    this.rakhshWashed = false;
+
+    this.slumberHp = 3;
+    this.maxSlumberHp = 3;
+    this.slumberFlashTimer = 0;
+    this.dawnCutsceneTimer = 0;
+    this.dawnCutscenePhase = 'none';
+    if (this.level.playableHero === 'rakhsh') {
+      this.player.w = 40;
+      this.player.h = 38;
+      this.player.x = 260;
+      this.player.y = GROUND_Y - 38;
+      this.player.facing = 1;
+      this.player.mountedTimer = 0;
+      this.player.bitePhase = 'none';
+      this.player.biteTimer = 0;
+      this.player.dodgeTimer = 0;
+      this.player.dodgeCooldown = 0;
+      this.lastSafeX = this.player.x;
+      this.boss.backExposedTimer = 0;
+      this.boss.stalkTimer = 0;
+      this.boss.stalkPhase = false;
+      this.boss.vanishCount = 0;
+      if (startPlaying) {
+        this.bossArenaLocked = true;
+      }
+    }
+
+    const enemyDiffScale = 1 + this.khanDepth * 0.15;
+    this.enemies = this.level.enemies.map((e, idx) => {
+      const baseHp = e.archetype === 'shield_guard' ? 52 : e.archetype === 'lancer' ? 42 : 34;
+      const hp = Math.round(baseHp * enemyDiffScale * (e.elite ? 1.45 : 1));
+      return {
+        id: idx + 1,
+        archetype: e.archetype,
+        name: e.name,
+        elite: Boolean(e.elite),
+        x: e.x,
+        y: e.y,
+        vx: 0,
+        vy: 0,
+        w: 20,
+        h: 30,
+        facing: -1,
+        hp,
+        maxHp: hp,
+        burnTimer: 0,
+        state: 'patrol',
+        stateTimer: 0.65 + idx * 0.2,
+        hitFlashTimer: 0,
+        shieldBroken: false,
+        shieldHits: 0,
+        turnTimer: 0,
+        barked: false,
+        koAngle: 0,
+        spawnX: e.x,
+        ...this.ledgeBoundsFor(e.x),
+      };
+    });
+
+    for (let i = 0; i < MAX_PARTICLES; i++) this.particles[i].active = false;
+    for (let i = 0; i < MAX_PROJECTILES; i++) this.projectiles[i].active = false;
+    this.floatingBarks = [];
+    this.dialogueQueue = [];
+    this.activeDialogue = null;
+    this.dialogueTimer = 0;
+
+    this.cameraX = 0;
+    this.cameraTrauma = 0;
+    this.hitstopTimer = 0;
+    this.outcome = 'none';
+    this.outcomeDelayTimer = 0;
+    this.frozenSnapshot = null;
+    this.prologuePhase = 'courtyard';
+    this.prologueTimer = 0;
+    this.prologueNpcs = [];
+    this.onagers = [];
+    this.onagerHunted = false;
+    this.fireLit = false;
+    this.gateMounted = false;
+    if (this.level.mechanicId === 'zabol_hunt') {
+      this.prologueNpcs = [
+        { id: 'zal', x: 185, y: GROUND_Y - 58, w: 30, h: 58, facing: -1, state: 'idle', talked: false },
+        { id: 'rudabeh', x: 350, y: GROUND_Y - 56, w: 28, h: 56, facing: -1, state: 'idle', talked: false },
+      ];
+      this.onagers = [
+        { id: 1, x: 960, y: GROUND_Y - 38, vx: 0, vy: 0, w: 48, h: 38, facing: 1, state: 'idle', animTime: 0, snareTimer: 0 },
+        { id: 2, x: 1280, y: GROUND_Y - 38, vx: 0, vy: 0, w: 48, h: 38, facing: -1, state: 'idle', animTime: 0.25, snareTimer: 0 },
+        { id: 3, x: 1580, y: GROUND_Y - 38, vx: 0, vy: 0, w: 48, h: 38, facing: 1, state: 'idle', animTime: 0.5, snareTimer: 0 },
+      ];
+    } else if (this.level.mechanicId === 'oasis_spring') {
+      this.player.desertHeat = 22;
+      this.onagers = [
+        { id: 1, x: 2080, y: GROUND_Y - 38, vx: 0, vy: 0, w: 48, h: 38, facing: -1, state: 'idle', animTime: 0, snareTimer: 0 },
+      ];
+    }
+    this.mechanicBanner =
+      this.level.khanNumber === 0
+        ? 'PROLOGUE: FAREWELL AT ZABOLESTAN'
+        : `KHAN ${this.level.khanNumber}: ${this.level.mechanicName.toUpperCase()}`;
+    this.mechanicBannerTimer = 3.0;
+
+    if (startPlaying) {
+      this.state = 'playing';
+      if (this.level.mechanicId === 'zabol_hunt') {
+        this.queueDialogue([PROLOGUE_DIALOGUES.intro]);
+      } else if (this.level.mechanicId === 'oasis_spring') {
+        this.queueDialogue([KHAN2_DIALOGUES.march]);
+      } else if (this.level.playableHero === 'rakhsh') {
+        this.queueDialogue(BOSS_INTRO_DIALOGUES.shir_e_jiyan);
+      } else {
+        // Opening Shahnameh line from Rostam as he enters the Khan
+        this.queueDialogue([
+          {
+            speaker: 'Rostam',
+            persianSpeaker: 'رستمِ دستان',
+            isRostam: true,
+            text: `${this.level.title} — ${this.level.couplet}`,
+            persianText: `${this.level.persianMesra1} ❖ ${this.level.persianMesra2}`,
+            duration: 3.6,
+          },
+        ]);
+      }
+    }
+  }
+
+  /** Apply chosen Simorgh Relic after defeating a Boss and advance to the next Khan */
+  public selectRelic(relicId: RelicId): void {
+    const chosen = RELICS.find((r) => r.id === relicId);
+    if (!chosen) return;
+
+    if (!this.hasRelic(relicId)) {
+      this.relics.push(chosen);
+    }
+
+    // Immediate relic stat hooks
+    if (relicId === 'simorgh_feather') {
+      this.player.maxHp += 2;
+      this.player.hp = this.player.maxHp;
+      this.player.maxFlasks += 1;
+      this.player.flasks = this.player.maxFlasks;
+    } else if (relicId === 'hooves_of_rakhsh') {
+      this.player.maxAirJumps = 1;
+      this.player.airJumpsLeft = 1;
+    } else if (relicId === 'chalice_of_jamshid') {
+      this.player.maxFlasks += 1;
+      this.player.flasks = this.player.maxFlasks;
+    } else if (relicId === 'derafsh_kaviani') {
+      this.player.maxHp += 1;
+      this.player.hp = Math.min(this.player.maxHp, this.player.hp + 1);
+    }
+
+    soundEngine.playPickup();
+    this.pendingRelicChoices = [];
+
+    if (this.khanIndex + 1 < LEVELS.length) {
+      this.loadStage(this.khanIndex + 1, true, true);
+    }
+  }
+
+  public queueDialogue(entries: DialogueEntry[]): void {
+    this.dialogueQueue.push(...entries);
+    if (!this.activeDialogue && this.dialogueQueue.length > 0) {
+      this.activeDialogue = this.dialogueQueue.shift() || null;
+      this.dialogueTimer = this.activeDialogue ? this.activeDialogue.duration : 0;
+    }
+  }
+
+  public dismissDialogue(): void {
+    if (this.dialogueQueue.length > 0) {
+      this.activeDialogue = this.dialogueQueue.shift() || null;
+      this.dialogueTimer = this.activeDialogue ? this.activeDialogue.duration : 0;
+    } else {
+      this.activeDialogue = null;
+      this.dialogueTimer = 0;
+    }
+  }
+
+  public spawnBark(x: number, y: number, text: string, persianText: string, isRostam: boolean): void {
+    if (this.floatingBarks.length >= 4) {
+      this.floatingBarks.shift();
+    }
+    let spacedY = y;
+    for (const existing of this.floatingBarks) {
+      if (Math.abs(existing.x - x) < 70 && Math.abs(existing.y - spacedY) < 15) {
+        spacedY = existing.y - 15;
+      }
+    }
+    this.floatingBarks.push({
+      id: this.barkIdCounter++,
+      x,
+      y: spacedY,
+      text,
+      persianText,
+      isRostam,
+      life: 0,
+      maxLife: 1.85,
+    });
+  }
+
+  public spawnParticles(
+    x: number,
+    y: number,
+    count: number,
+    color: string,
+    speed: number = 90,
+    gravity: number = 180,
+    size: number = 2
+  ): void {
+    for (let i = 0; i < count; i++) {
+      const p = this.particles[this.particleCursor];
+      this.particleCursor = (this.particleCursor + 1) % MAX_PARTICLES;
+      const angle = (Math.PI * 2 * i) / count + (Math.random() - 0.5) * 0.5;
+      const spd = speed * (0.45 + Math.random() * 0.75);
+      p.active = true;
+      p.x = x;
+      p.y = y;
+      p.vx = Math.cos(angle) * spd;
+      p.vy = Math.sin(angle) * spd - 25;
+      p.size = size;
+      p.color = color;
+      p.life = 0;
+      p.maxLife = 0.25 + Math.random() * 0.35;
+      p.gravity = gravity;
+    }
+  }
+
+  public spawnProjectile(proj: Omit<ProjectileEntity, 'active' | 'life'>): void {
+    const slot = this.projectiles[this.projectileCursor];
+    this.projectileCursor = (this.projectileCursor + 1) % MAX_PROJECTILES;
+    slot.active = true;
+    slot.fromPlayer = proj.fromPlayer;
+    slot.kind = proj.kind;
+    slot.x = proj.x;
+    slot.y = proj.y;
+    slot.vx = proj.vx;
+    slot.vy = proj.vy;
+    slot.r = proj.r;
+    slot.damage = proj.damage;
+    slot.life = 0;
+    slot.maxLife = proj.maxLife;
+    slot.color = proj.color;
+    slot.reflected = proj.reflected ?? false;
+    slot.hideHorse = proj.hideHorse ?? false;
+  }
+
+  public addTrauma(amount: number): void {
+    this.cameraTrauma = Math.min(1, this.cameraTrauma + amount);
+  }
+
+  public step(rawDt: number, input: InputState): void {
+    const dt = Math.min(Math.max(rawDt, 0), 0.05);
+    this.worldTime += dt;
+
+    if (input.pauseJustPressed && this.pendingRelicChoices.length === 0) {
+      if (this.state === 'playing') {
+        this.state = 'paused';
+        return;
+      } else if (this.state === 'paused') {
+        this.state = 'playing';
+        return;
+      }
+    }
+
+    if (this.state === 'title') {
+      // Drifting dark-fantasy embers & ash across the miniature ruins
+      if (Math.random() < dt * 11) {
+        this.spawnParticles(
+          40 + Math.random() * 400,
+          GROUND_Y - 4 - Math.random() * 160,
+          1,
+          Math.random() < 0.65 ? '#d4a243' : '#991b1b',
+          14,
+          -14,
+          Math.random() < 0.5 ? 1 : 2
+        );
+      }
+      this.updateParticles(dt);
+      return;
+    }
+
+    if (this.state !== 'playing') {
+      return;
+    }
+
+    // Pause simulation while player selects a Simorgh Relic at the altar
+    if (this.pendingRelicChoices.length > 0) {
+      this.updateParticles(dt);
+      return;
+    }
+
+    // Real-dt visual timers
+    this.cameraTrauma = Math.max(0, this.cameraTrauma - dt * 2.4);
+    this.boss.animTime += dt;
+    if (this.player.hitFlashTimer > 0) this.player.hitFlashTimer = Math.max(0, this.player.hitFlashTimer - dt);
+    if (this.boss.hitFlashTimer > 0) this.boss.hitFlashTimer = Math.max(0, this.boss.hitFlashTimer - dt);
+    if (this.boss.hitReactTimer > 0) this.boss.hitReactTimer = Math.max(0, this.boss.hitReactTimer - dt);
+    for (const e of this.enemies) {
+      if (e.hitFlashTimer > 0) e.hitFlashTimer = Math.max(0, e.hitFlashTimer - dt);
+    }
+    this.updateParticles(dt);
+    this.updateDialoguesAndBarks(dt);
+
+    // Ambient ash & ember motes in every Khan
+    if (Math.random() < dt * 7) {
+      this.spawnParticles(
+        this.cameraX + Math.random() * VIRTUAL_WIDTH,
+        GROUND_Y - Math.random() * 140,
+        1,
+        this.level.palette.cloudGold,
+        12,
+        -12,
+        1
+      );
+    }
+
+    // Trailing ghost bars
+    if (this.playerGhostHp > this.player.hp) {
+      this.playerGhostHp = Math.max(this.player.hp, this.playerGhostHp - dt * 2.2);
+    } else {
+      this.playerGhostHp = this.player.hp;
+    }
+    if (this.boss.ghostHp > this.boss.hp) {
+      this.boss.ghostHp = Math.max(this.boss.hp, this.boss.ghostHp - dt * 35);
+    } else {
+      this.boss.ghostHp = this.boss.hp;
+    }
+
+    if (this.mechanicBannerTimer > 0) {
+      this.mechanicBannerTimer = Math.max(0, this.mechanicBannerTimer - dt);
+      if (this.mechanicBannerTimer === 0) {
+        this.mechanicBanner = null;
+      }
+    }
+
+    if (this.hitstopTimer > 0) {
+      this.hitstopTimer = Math.max(0, this.hitstopTimer - dt);
+      return;
+    }
+
+    if (this.outcome !== 'none') {
+      if (this.boss.state === 'ko') {
+        this.boss.stateTimer = Math.max(0, this.boss.stateTimer - dt);
+      }
+      if (this.level.playableHero === 'rakhsh' && this.outcome === 'stage_clear' && this.dawnCutscenePhase !== 'none') {
+        this.dawnCutsceneTimer = Math.max(0, this.dawnCutsceneTimer - dt);
+        this.player.vx = 0;
+        this.player.attackPhase = 'none';
+        this.player.bitePhase = 'none';
+        if (Math.random() < dt * 10) {
+          this.spawnParticles(140 + Math.random() * 140, GROUND_Y - 12 - Math.random() * 60, 1, '#fde047', 18, -22, 2);
+        }
+        if (this.dawnCutscenePhase === 'reproach' && this.outcomeDelayTimer <= 3.1) {
+          this.dawnCutscenePhase = 'groom';
+          this.dialogueQueue = [];
+          this.activeDialogue = null;
+          this.queueDialogue([KHAN1_DAWN_DIALOGUES[1]]);
+          this.showBanner('ROSTAM GROOMS RAKHSH AT DAWN');
+        }
+      }
+      this.outcomeDelayTimer -= dt;
+      if (this.outcomeDelayTimer <= 0) {
+        this.dawnCutscenePhase = 'none';
+        if (this.outcome === 'stage_clear' && this.khanIndex + 1 < LEVELS.length) {
+          // Roguelike Simorgh Relic Altar between Khans!
+          const ownedIds = this.relics.map((r) => r.id);
+          this.pendingRelicChoices = rollRelicChoices(ownedIds, this.runSeed, this.khanDepth);
+          this.outcome = 'none';
+        } else {
+          this.frozenSnapshot = this.getHudSnapshot();
+          this.state = 'gameover';
+        }
+      }
+      return;
+    }
+
+    const simDt = dt;
+    this.stageTime += simDt;
+
+    this.updatePlayer(simDt, input);
+    if (this.level.mechanicId === 'zabol_hunt') {
+      this.updatePrologue(simDt);
+      if (this.level.mechanicId !== 'zabol_hunt') {
+        return;
+      }
+    }
+    if (this.level.mechanicId === 'oasis_spring') {
+      this.updateKhan2(simDt, input);
+    }
+    if (this.ram.active) {
+      this.updateRamGuardian(simDt);
+    }
+    this.updatePropsAndHazards(simDt);
+    this.updateEnemies(simDt);
+    if (this.bossArenaLocked) {
+      this.updateBoss(simDt);
+    }
+    this.updateProjectiles(simDt);
+    this.updateCamera(simDt);
+  }
+
+  private updateDialoguesAndBarks(dt: number): void {
+    if (this.activeDialogue) {
+      this.dialogueTimer -= dt;
+      if (this.dialogueTimer <= 0) {
+        this.dismissDialogue();
+      }
+    }
+    for (let i = this.floatingBarks.length - 1; i >= 0; i--) {
+      const b = this.floatingBarks[i];
+      b.life += dt;
+      b.y -= dt * 10;
+      if (b.life >= b.maxLife) {
+        this.floatingBarks.splice(i, 1);
+      }
+    }
+  }
+
+  public usePomegranateFlask(): boolean {
+    const p = this.player;
+    const coolsDesert = this.level.mechanicId === 'oasis_spring' && p.desertHeat >= 30;
+    if (p.flasks <= 0 || (p.hp >= p.maxHp && !coolsDesert)) return false;
+    p.flasks -= 1;
+    const healAmount = this.hasRelic('chalice_of_jamshid') ? 3 : 2;
+    p.hp = Math.min(p.maxHp, p.hp + healAmount);
+    if (coolsDesert) {
+      p.desertHeat = Math.max(0, p.desertHeat - 38);
+    }
+    if (this.hasRelic('chalice_of_jamshid')) {
+      p.invulnTimer = Math.max(p.invulnTimer, 1.4);
+    }
+    soundEngine.playPickup();
+    this.spawnParticles(p.x + p.w / 2, p.y + p.h / 2, 18, '#be123c', 110, 80, 2);
+    const line = ROSTAM_BARKS.flask[Math.floor(Math.random() * ROSTAM_BARKS.flask.length)];
+    this.spawnBark(p.x + p.w / 2, p.y - 10, line.text, line.persianText, true);
+    return true;
+  }
+
+  private updatePlayer(dt: number, input: InputState): void {
+    const p = this.player;
+
+    if (p.invulnTimer > 0) p.invulnTimer = Math.max(0, p.invulnTimer - dt);
+    if ((p.dodgeTimer ?? 0) > 0) p.dodgeTimer = Math.max(0, (p.dodgeTimer ?? 0) - dt);
+    if ((p.dodgeCooldown ?? 0) > 0) p.dodgeCooldown = Math.max(0, (p.dodgeCooldown ?? 0) - dt);
+    if (this.slumberFlashTimer > 0) this.slumberFlashTimer = Math.max(0, this.slumberFlashTimer - dt);
+    if (p.mythicActiveTimer > 0) p.mythicActiveTimer = Math.max(0, p.mythicActiveTimer - dt);
+    if (p.mythicCastTimer > 0) p.mythicCastTimer = Math.max(0, p.mythicCastTimer - dt);
+    if (p.mythicCooldown > 0) p.mythicCooldown = Math.max(0, p.mythicCooldown - dt);
+    if (p.furyTimer > 0) {
+      p.furyTimer = Math.max(0, p.furyTimer - dt);
+      if (Math.random() < dt * 16) {
+        this.spawnParticles(p.x + p.w / 2, p.y + 8, 1, Math.random() < 0.5 ? '#ef4444' : '#facc15', 32, -28, 2);
+      }
+    }
+    if (p.mountedTimer && p.mountedTimer > 0) {
+      p.mountedTimer = Math.max(0, p.mountedTimer - dt);
+      if (p.grounded && Math.abs(p.vx) > 40 && Math.random() < dt * 14) {
+        this.spawnParticles(p.x + p.w / 2 - p.facing * 12, p.y + p.h, 1, '#eab64d', 45, 90, 2);
+      }
+    }
+
+    // Pomegranate Blood Flask [Q]
+    if (input.flaskJustPressed) {
+      this.usePomegranateFlask();
+    }
+
+    // Passive spirit regeneration (boosted by Farr-e Izadi relic & Ram Sanctuary)
+    const inRamShelter = this.isPlayerInRamSanctuary();
+    const spiritRegen = (this.hasRelic('farr_izadi') ? 17.5 : 11) + (inRamShelter ? 7.5 : 0);
+    p.spirit = Math.min(p.maxSpirit, p.spirit + dt * spiritRegen);
+
+    // Khan II Thirst Survival vs standard cooling
+    if (this.level.mechanicId !== 'oasis_spring') {
+      p.desertHeat = 0;
+    }
+
+    const damp = Math.exp(-14 * dt);
+    p.scaleX = 1 + (p.scaleX - 1) * damp;
+    p.scaleY = 1 + (p.scaleY - 1) * damp;
+
+    if (input.jumpJustPressed) p.jumpBufferTimer = JUMP_BUFFER_DURATION;
+    else p.jumpBufferTimer = Math.max(0, p.jumpBufferTimer - dt);
+
+    if (input.attackJustPressed) p.attackBufferTimer = ATTACK_BUFFER_DURATION;
+    else p.attackBufferTimer = Math.max(0, p.attackBufferTimer - dt);
+
+    let moveDir = 0;
+    if (input.left) moveDir -= 1;
+    if (input.right) moveDir += 1;
+
+    if (moveDir !== 0 && p.attackPhase !== 'active' && (p.bitePhase ?? 'none') !== 'active') {
+      p.facing = moveDir as 1 | -1;
+    }
+
+    const heatPenalty =
+      this.level.mechanicId === 'oasis_spring'
+        ? this.khan2Phase === 'collapse' || this.khan2Phase === 'oasis_oath'
+          ? 0
+          : this.khan2Phase === 'march'
+          ? p.desertHeat >= 70
+            ? 0.56
+            : p.desertHeat >= 40
+            ? 0.74
+            : 0.88
+          : p.desertHeat >= 75
+          ? 0.78
+          : 1
+        : 1;
+    const mountBoost = (p.mountedTimer ?? 0) > 0 ? 1.32 : 1;
+    const rakhshBoost = this.level.playableHero === 'rakhsh' ? 1.24 : 1;
+    const baseSpeed = (this.hasRelic('hooves_of_rakhsh') ? BASE_PLAYER_SPEED * 1.18 : BASE_PLAYER_SPEED) * mountBoost * rakhshBoost;
+    const moveSpeed = baseSpeed * heatPenalty;
+    const targetVx = moveDir * moveSpeed;
+    const accel = p.grounded ? 1400 : 950;
+    if ((p.dodgeTimer ?? 0) <= 0 && (p.bitePhase ?? 'none') !== 'active') {
+      if (Math.abs(targetVx - p.vx) <= accel * dt) {
+        p.vx = targetVx;
+      } else {
+        p.vx += Math.sign(targetVx - p.vx) * accel * dt;
+      }
+    }
+
+    // Playable Rakhsh Agile Dodge Dash ([Shift] / [C])
+    if (
+      this.level.playableHero === 'rakhsh' &&
+      input.dodgeJustPressed &&
+      (p.dodgeCooldown ?? 0) <= 0 &&
+      (p.bitePhase ?? 'none') === 'none'
+    ) {
+      const dir = moveDir !== 0 ? (moveDir as 1 | -1) : p.facing;
+      p.facing = dir;
+      p.dodgeCooldown = 0.46;
+      p.dodgeTimer = 0.28;
+      p.invulnTimer = Math.max(p.invulnTimer, 0.30);
+      p.vx = dir * 355;
+      if (p.grounded) {
+        p.vy = -78;
+        p.grounded = false;
+      }
+      soundEngine.playJump();
+      this.spawnParticles(p.x + p.w / 2, p.y + p.h * 0.7, 10, '#67e8f9', 95, 95, 2);
+    }
+
+    const prevWalkIdx = Math.floor(p.walkDist) % 6;
+    if (p.grounded && Math.abs(p.vx) > 8) {
+      p.walkDist += Math.abs(p.vx) * dt * 0.088;
+      const newWalkIdx = Math.floor(p.walkDist) % 6;
+      // Heavy heel-plant earth dust on col 0 & col 3 of Rostam's titan stride
+      if (newWalkIdx !== prevWalkIdx && (newWalkIdx === 0 || newWalkIdx === 3)) {
+        this.spawnParticles(p.x + p.w / 2, p.y + p.h, 3, this.level.palette.tileTrim, 35, 65, 1);
+      }
+    } else if (p.grounded) {
+      p.walkDist = 0;
+    }
+
+    if (p.grounded) {
+      p.coyoteTimer = COYOTE_DURATION;
+      p.airJumpsLeft = p.maxAirJumps;
+    } else {
+      p.coyoteTimer = Math.max(0, p.coyoteTimer - dt);
+    }
+
+    // Jump execution (Coyote Time + Double Jump if Hooves of Rakhsh owned; Vault-Evade on Rakhsh)
+    if (p.jumpBufferTimer > 0) {
+      if (p.coyoteTimer > 0) {
+        p.vy = this.level.playableHero === 'rakhsh' ? -345 : JUMP_VELOCITY;
+        p.grounded = false;
+        p.coyoteTimer = 0;
+        p.jumpBufferTimer = 0;
+        p.scaleX = 0.85;
+        p.scaleY = 1.18;
+        if (this.level.playableHero === 'rakhsh' && moveDir !== 0 && (p.dodgeCooldown ?? 0) <= 0) {
+          p.dodgeTimer = Math.max(p.dodgeTimer ?? 0, 0.24);
+          p.invulnTimer = Math.max(p.invulnTimer, 0.22);
+        }
+        soundEngine.playJump();
+        this.spawnParticles(p.x + p.w / 2, p.y + p.h, 5, this.level.palette.cloudGold, 55, 120, 2);
+      } else if (p.airJumpsLeft > 0) {
+        p.vy = JUMP_VELOCITY * 0.92;
+        p.airJumpsLeft -= 1;
+        p.jumpBufferTimer = 0;
+        p.scaleX = 0.84;
+        p.scaleY = 1.2;
+        soundEngine.playJump();
+        this.spawnParticles(p.x + p.w / 2, p.y + p.h, 10, '#f59e0b', 80, 90, 2);
+      }
+    }
+
+    if (input.jumpJustReleased && p.vy < -60) {
+      p.vy *= 0.45;
+    }
+
+    p.vy = Math.min(440, p.vy + GRAVITY * dt);
+
+    p.x += p.vx * dt;
+    const minX = this.bossArenaLocked ? this.level.bossArenaX : 4;
+    const maxX = this.level.levelWidth - p.w - 8;
+    if (p.x < minX) {
+      p.x = minX;
+      p.vx = 0;
+    }
+    if (p.x > maxX) {
+      p.x = maxX;
+      p.vx = 0;
+    }
+
+    if ((p.mountedTimer ?? 0) > 0) {
+      this.platforms = this.platforms.filter((plat) => {
+        if (plat.kind !== 'reeds') return true;
+        if (!this.overlaps(p.x - 10, p.y, p.w + 20, p.h, plat.x, plat.y, plat.w, plat.h)) return true;
+        this.spawnParticles(plat.x + plat.w / 2, plat.y + plat.h * 0.6, 20, '#4d7c3a', 130, 90, 3);
+        this.addTrauma(0.2);
+        return false;
+      });
+    }
+
+    this.resolveHorizontalWallOverlap(p);
+
+    const prevBottom = p.y + p.h;
+    const wasGrounded = p.grounded;
+    p.y += p.vy * dt;
+    p.grounded = false;
+
+    for (const plat of this.platforms) {
+      if (!this.isPlatformSolid(plat)) continue;
+      if (p.x + p.w > plat.x + 2 && p.x < plat.x + plat.w - 2) {
+        if (p.vy >= 0 && prevBottom <= plat.y + 8 && p.y + p.h >= plat.y) {
+          if (plat.kind === 'oneway' && input.down) continue;
+          p.y = plat.y - p.h;
+          p.vy = 0;
+          p.grounded = true;
+          if (plat.kind === 'solid' && p.x > plat.x + 8 && p.x + p.w < plat.x + plat.w - 8) {
+            this.lastSafeX =
+              plat.w >= p.w + 28
+                ? Math.max(plat.x + 14, Math.min(plat.x + plat.w - p.w - 14, p.x))
+                : p.x;
+          }
+          if (!wasGrounded) {
+            p.scaleX = 1.22;
+            p.scaleY = 0.78;
+            soundEngine.playLand();
+            this.spawnParticles(p.x + p.w / 2, p.y + p.h, 4, this.level.palette.tileTrim, 45, 140, 2);
+            if (p.plunging) {
+              p.plunging = false;
+              this.addTrauma(0.32);
+              soundEngine.playHeavyHit();
+              [-1, 1].forEach((dir) => {
+                this.spawnProjectile({
+                  fromPlayer: true,
+                  kind: 'shockwave',
+                  x: p.x + p.w / 2 + dir * 10,
+                  y: p.y + p.h - 6,
+                  vx: dir * 220,
+                  vy: 0,
+                  r: 10,
+                  damage: 18,
+                  maxLife: 0.45,
+                  color: '#eab64d',
+                });
+              });
+            }
+          }
+        }
+      }
+    }
+
+    if (p.y + p.h > GROUND_Y + 14) {
+      if (this.level.mechanicId === 'babr_flame_ward' && p.mythicActiveTimer > 0) {
+        p.y = GROUND_Y - p.h;
+        p.vy = -265;
+        p.grounded = false;
+        this.spawnParticles(p.x + p.w / 2, GROUND_Y, 8, '#f4b942', 80, 120, 2);
+      } else {
+        this.damagePlayer(1, 0);
+        p.x = this.lastSafeX;
+        p.y = GROUND_Y - p.h - 4;
+        p.vx = 0;
+        p.vy = -180;
+        p.grounded = false;
+      }
+    }
+
+    // Lock Boss Arena & trigger Lore-Accurate Boss Confrontation Dialogue
+    if (
+      this.level.mechanicId !== 'zabol_hunt' &&
+      !this.level.noBoss &&
+      !this.bossArenaLocked &&
+      p.x >= this.level.bossArenaX + 36
+    ) {
+      this.bossArenaLocked = true;
+      this.boss.state = 'idle';
+      this.boss.stateTimer = Math.max(this.boss.stateTimer, 1.1);
+      this.showBanner(`${this.boss.name.toUpperCase()} — ${this.boss.title.toUpperCase()}`);
+      soundEngine.playBossTelegraph();
+      this.dialogueQueue = [];
+      this.activeDialogue = null;
+      this.queueDialogue(BOSS_INTRO_DIALOGUES[this.boss.id]);
+    }
+
+    if (
+      this.level.mechanicId === 'zabol_hunt' &&
+      p.attackBufferTimer > 0 &&
+      p.mythicCooldown <= 0 &&
+      (this.prologuePhase === 'hunt' || (this.prologuePhase === 'camp' && Math.abs(p.x + p.w / 2 - 2070) <= 84))
+    ) {
+      p.attackBufferTimer = 0;
+      if (moveDir !== 0) p.facing = moveDir as 1 | -1;
+      this.triggerMythicMechanic();
+    }
+
+    if (
+      this.level.mechanicId === 'oasis_spring' &&
+      p.attackBufferTimer > 0 &&
+      (this.khan2Phase === 'oasis_wash' || this.khan2Phase === 'oasis_hunt')
+    ) {
+      p.attackBufferTimer = 0;
+      if (moveDir !== 0) p.facing = moveDir as 1 | -1;
+      if (this.khan2Phase === 'oasis_wash') {
+        this.washRakhshAtOasis();
+      } else if (p.mythicCooldown <= 0) {
+        this.fireOasisBowArrow();
+      }
+    }
+
+    if (this.level.playableHero === 'rakhsh') {
+      // Check dodge-flank behind Shir-e Jiyan to expose its back for Keen-Teeth Bite [K]
+      const b = this.boss;
+      if (b.state !== 'ko' && !b.stalkPhase && ((p.dodgeTimer ?? 0) > 0 || !p.grounded)) {
+        const behindLion =
+          (p.x + p.w / 2 < b.x + b.w / 2 && b.facing === 1) ||
+          (p.x + p.w / 2 > b.x + b.w / 2 && b.facing === -1);
+        if (behindLion && Math.abs(p.x - b.x) < 120) {
+          if ((b.backExposedTimer ?? 0) < 0.8) {
+            p.spirit = Math.min(p.maxSpirit, p.spirit + 16);
+            this.spawnParticles(b.x + b.w / 2, b.y + 8, 8, '#fde047', 85, 70, 2);
+          }
+          b.backExposedTimer = Math.max(b.backExposedTimer ?? 0, 1.5);
+        }
+      }
+
+      if ((p.bitePhase ?? 'none') !== 'none') {
+        p.biteTimer = (p.biteTimer ?? 0) - dt;
+        if (p.bitePhase === 'windup' && (p.biteTimer ?? 0) <= 0) {
+          p.bitePhase = 'active';
+          p.biteTimer = 0.15;
+          p.vx = p.facing * 270;
+          this.performRakhshBiteHitbox();
+        } else if (p.bitePhase === 'active' && (p.biteTimer ?? 0) <= 0) {
+          p.bitePhase = 'recovery';
+          p.biteTimer = 0.11;
+          p.vx *= 0.55;
+        } else if (p.bitePhase === 'recovery' && (p.biteTimer ?? 0) <= 0) {
+          p.bitePhase = 'none';
+        }
+      }
+    }
+
+    if (p.attackBufferTimer > 0 && p.attackPhase === 'none' && (p.bitePhase ?? 'none') === 'none') {
+      p.attackBufferTimer = 0;
+      if (this.level.mechanicId === 'zabol_hunt' && this.prologuePhase === 'courtyard') {
+        this.showBanner('MEET ZAL, RUDABEH & MOUNT RAKHSH AT GATE →');
+      } else if (this.level.mechanicId === 'oasis_spring' && this.khan2Phase === 'march') {
+        this.showBanner('LEAN ON ZUPIN & MARCH EAST THROUGH HEAT →');
+      } else {
+        p.attackPhase = 'windup';
+        p.attackTimer = this.level.playableHero === 'rakhsh' ? 0.11 : 0.055;
+        p.attackCombo = (p.attackCombo + 1) % 3;
+        if (!p.grounded && input.down) {
+          p.plunging = true;
+          p.vy = Math.max(p.vy, 290);
+        }
+        if (moveDir !== 0) p.facing = moveDir as 1 | -1;
+        soundEngine.playSwing();
+      }
+    }
+
+    if (p.attackPhase !== 'none') {
+      p.attackTimer -= dt;
+      if (p.attackPhase === 'windup' && p.attackTimer <= 0) {
+        p.attackPhase = 'active';
+        p.attackTimer = this.level.playableHero === 'rakhsh' ? 0.14 : 0.13;
+        if (p.grounded) {
+          p.vx = p.facing * Math.max(Math.abs(p.vx) * 0.75, 125);
+          this.spawnParticles(p.x + p.w / 2 + p.facing * 24, p.y + p.h - 4, 4, '#d4a243', 65, 80, 2);
+        }
+        this.addTrauma(0.14);
+        this.performMeleeHitbox();
+      } else if (p.attackPhase === 'active' && p.attackTimer <= 0) {
+        p.attackPhase = 'recovery';
+        p.attackTimer = this.level.playableHero === 'rakhsh' ? 0.10 : 0.085;
+        p.vx *= 0.65;
+      } else if (p.attackPhase === 'recovery' && p.attackTimer <= 0) {
+        p.attackPhase = 'none';
+      }
+    }
+
+    const nearLantern = this.level.mechanicId === 'kamand_lasso' && this.props.some(
+      (pr) => pr.kind === 'grapple_lantern' && Math.hypot(pr.x - (p.x + p.w / 2), pr.y - (p.y + p.h / 2)) < 190
+    );
+    if (
+      input.mythicJustPressed &&
+      p.mythicCooldown <= 0 &&
+      (p.spirit >= 25 ||
+        nearLantern ||
+        this.level.mechanicId === 'zabol_hunt' ||
+        this.level.playableHero === 'rakhsh' ||
+        (this.level.mechanicId === 'oasis_spring' &&
+          (this.khan2Phase === 'oasis_wash' || this.khan2Phase === 'oasis_hunt')))
+    ) {
+      this.triggerMythicMechanic();
+    }
+  }
+
+  private castPrologueKamand(): void {
+    const p = this.player;
+    soundEngine.playMythicSkill();
+    this.addTrauma(0.18);
+    const spawnX = p.x + (p.facing === 1 ? p.w + 4 : -4);
+    this.spawnProjectile({
+      fromPlayer: true,
+      kind: 'kamand_rope',
+      x: spawnX,
+      y: p.y + p.h * 0.46,
+      vx: p.facing * 430,
+      vy: 0,
+      r: 14,
+      damage: 10,
+      maxLife: 0.62,
+      color: '#d4a243',
+    });
+    this.spawnParticles(spawnX, p.y + p.h * 0.42, 8, '#eab64d', 90, 60, 2);
+  }
+
+  private ignitePrologueCampfire(): void {
+    if (this.fireLit) return;
+    const p = this.player;
+    const brush = this.props.find((pr) => pr.kind === 'brushpile');
+    if (brush) brush.used = true;
+    this.fireLit = true;
+    this.prologuePhase = 'sleep_fade';
+    this.prologueTimer = 2.6;
+    p.facing = p.x < 2070 ? 1 : -1;
+    p.vx = 0;
+    soundEngine.playMythicSkill();
+    this.addTrauma(0.2);
+    this.spawnParticles(2070, GROUND_Y - 12, 26, '#fb923c', 110, 130, 3);
+    this.spawnParticles(2070, GROUND_Y - 14, 16, '#fef08a', 80, 110, 2);
+    this.showBanner('CAMPFIRE KINDLED — ENTERING KHAN I');
+    this.dialogueQueue = [];
+    this.activeDialogue = null;
+    this.queueDialogue([PROLOGUE_DIALOGUES.campSleep]);
+  }
+
+  private updatePrologue(dt: number): void {
+    const p = this.player;
+
+    if (this.prologuePhase === 'courtyard') {
+      for (const npc of this.prologueNpcs) {
+        npc.facing = p.x + p.w / 2 < npc.x + npc.w / 2 ? -1 : 1;
+        if (!npc.talked && Math.abs(p.x + p.w / 2 - (npc.x + npc.w / 2)) <= 64) {
+          npc.talked = true;
+          this.dialogueQueue = [];
+          this.activeDialogue = null;
+          if (npc.id === 'zal') {
+            npc.state = 'blessing';
+            this.queueDialogue([PROLOGUE_DIALOGUES.zalBlessing]);
+            this.showBanner('ZAL BLESSES ROSTAM’S QUEST');
+          } else {
+            npc.state = 'weeping';
+            this.queueDialogue([PROLOGUE_DIALOGUES.rudabehFarewell, PROLOGUE_DIALOGUES.rostamReply]);
+            this.showBanner('FAREWELL TO RUDABEH');
+          }
+        }
+      }
+
+      if (p.x >= 530 && !this.gateMounted) {
+        this.gateMounted = true;
+        p.mountedTimer = 999;
+        p.facing = 1;
+        this.prologuePhase = 'hunt';
+        soundEngine.playMythicSkill();
+        this.addTrauma(0.24);
+        this.spawnParticles(p.x + p.w / 2, p.y + p.h * 0.6, 18, '#d4a243', 120, 90, 2);
+        this.showBanner('MOUNTED RAKHSH — CAST KAMAND [J / K] ON AN ONAGER!');
+        this.dialogueQueue = [];
+        this.activeDialogue = null;
+        this.queueDialogue([PROLOGUE_DIALOGUES.mountRakhsh]);
+      }
+      return;
+    }
+
+    if (this.prologuePhase === 'hunt') {
+      p.mountedTimer = Math.max(p.mountedTimer ?? 0, 99);
+      if (p.x < 580) {
+        p.x = 580;
+        p.vx = Math.max(0, p.vx);
+      }
+      if (!this.onagerHunted && p.x > 1855) {
+        p.x = 1855;
+        p.vx = Math.min(0, p.vx);
+        if (!this.mechanicBanner) {
+          this.showBanner('SNARE AN ONAGER WITH KAMAND [J / K] FIRST!');
+        }
+      }
+
+      for (const onager of this.onagers) {
+        onager.animTime += dt;
+        if (onager.state === 'snared') {
+          if (onager.snareTimer > 0) {
+            onager.snareTimer = Math.max(0, onager.snareTimer - dt);
+            const pullDir = Math.sign(p.x - onager.x) || -1;
+            onager.x += pullDir * 72 * dt;
+            onager.x = Math.max(860, Math.min(1835, onager.x));
+          }
+          onager.vx = 0;
+          continue;
+        }
+        const dx = onager.x + onager.w / 2 - (p.x + p.w / 2);
+        if (Math.abs(dx) < 230 && onager.state === 'idle') {
+          onager.state = 'run';
+          onager.facing = dx >= 0 ? 1 : -1;
+        }
+        if (onager.state === 'run') {
+          const speed = 152 + onager.id * 14;
+          onager.vx = onager.facing * speed;
+          onager.x += onager.vx * dt;
+          if (onager.x <= 860) {
+            onager.x = 860;
+            onager.facing = 1;
+          } else if (onager.x >= 1835) {
+            onager.x = 1835;
+            onager.facing = -1;
+          }
+        }
+      }
+
+      if (this.onagerHunted && p.x >= 1925) {
+        this.prologuePhase = 'camp';
+        p.mountedTimer = 0;
+        this.showBanner('EVENING CAMP — SPARK DRY BRUSH [J / K]');
+        this.dialogueQueue = [];
+        this.activeDialogue = null;
+        this.queueDialogue([PROLOGUE_DIALOGUES.campArrived]);
+      }
+      return;
+    }
+
+    if (this.prologuePhase === 'camp') {
+      p.mountedTimer = 0;
+      if (p.x < 1915) {
+        p.x = 1915;
+        p.vx = Math.max(0, p.vx);
+      }
+      return;
+    }
+
+    if (this.prologuePhase === 'sleep_fade') {
+      p.mountedTimer = 0;
+      p.vx = 0;
+      this.prologueTimer = Math.max(0, this.prologueTimer - dt);
+      if (Math.random() < dt * 8) {
+        this.spawnParticles(2070 + (Math.random() - 0.5) * 14, GROUND_Y - 12, 1, '#fbbf24', 25, -45, 2);
+      }
+      if (this.prologueTimer <= 0) {
+        this.highestReachedStage = Math.max(this.highestReachedStage, 1);
+        this.score += 300;
+        this.bestScore = Math.max(this.bestScore, this.score);
+        this.loadStage(1, true, true);
+      }
+    }
+  }
+
+  private washRakhshAtOasis(): void {
+    const p = this.player;
+    if (this.rakhshWashed || this.khan2Phase !== 'oasis_wash') return;
+    if (Math.abs(p.x + p.w / 2 - 1875) > 95) {
+      this.showBanner('MOVE BESIDE RAKHSH & OASIS SPRING [J / K]!');
+      return;
+    }
+    const rakhshX = 1918;
+    this.rakhshWashed = true;
+    this.khan2Phase = 'oasis_hunt';
+    this.khan2Timer = 0.72;
+    p.facing = p.x + p.w / 2 <= rakhshX ? 1 : -1;
+    if (Math.abs(p.x + p.w / 2 - rakhshX) < 26) {
+      p.x = 1872;
+      p.facing = 1;
+    }
+    p.desertHeat = 0;
+    this.score += 250;
+    this.bestScore = Math.max(this.bestScore, this.score);
+    soundEngine.playPickup();
+    this.spawnParticles(rakhshX, GROUND_Y - 18, 28, '#22d3ee', 140, 120, 3);
+    this.spawnParticles(rakhshX, GROUND_Y - 22, 18, '#fde047', 110, 95, 2);
+    this.dialogueQueue = [];
+    this.activeDialogue = null;
+    this.queueDialogue([KHAN2_DIALOGUES.washedRakhsh]);
+    this.showBanner('RAKHSH RADIANT! HUNT ONAGER WITH BOW [J / K] →');
+  }
+
+  private fireOasisBowArrow(): void {
+    const p = this.player;
+    p.mythicCooldown = 0.45;
+    p.mythicCastTimer = 0.34;
+    soundEngine.playSwing();
+    const spawnX = p.x + (p.facing === 1 ? p.w + 4 : -4);
+    this.spawnProjectile({
+      fromPlayer: true,
+      kind: 'arrow',
+      x: spawnX,
+      y: p.y + 18,
+      vx: p.facing * 440,
+      vy: 0,
+      r: 10,
+      damage: 25,
+      maxLife: 0.75,
+      color: '#fde047',
+    });
+    this.spawnParticles(spawnX, p.y + 18, 6, '#fef08a', 70, 50, 2);
+  }
+
+  private updateKhan2(dt: number, input: InputState): void {
+    const p = this.player;
+    for (let i = this.ramTracks.length - 1; i >= 0; i--) {
+      this.ramTracks[i].life -= dt;
+      if (this.ramTracks[i].life <= 0) {
+        this.ramTracks.splice(i, 1);
+      }
+    }
+
+    if (this.khan2Phase === 'march') {
+      const moveHeat = Math.abs(p.vx) > 10 ? 15.5 : 5.5;
+      const nextHeat = Math.min(100, p.desertHeat + dt * moveHeat);
+      p.desertHeat = p.x < 460 ? Math.min(88, nextHeat) : nextHeat;
+      if (p.desertHeat >= 65 && Math.random() < dt * 7) {
+        this.spawnParticles(p.x + p.w / 2, p.y + 4, 1, '#f97316', 20, -24, 2);
+      }
+      if (p.x >= 595 || (p.x >= 460 && p.desertHeat >= 96)) {
+        this.khan2Phase = 'collapse';
+        this.khan2Timer = 3.2;
+        p.vx = 0;
+        p.desertHeat = 98;
+        this.dialogueQueue = [];
+        this.activeDialogue = null;
+        this.queueDialogue([KHAN2_DIALOGUES.collapse]);
+        this.showBanner('EXHAUSTED — ROSTAM PRAYS TO YAZDAN');
+      }
+      return;
+    }
+
+    if (this.khan2Phase === 'collapse') {
+      p.vx = 0;
+      this.khan2Timer = Math.max(0, this.khan2Timer - dt);
+      if (
+        this.khan2Timer <= 2.5 &&
+        (input.jumpJustPressed || input.attackJustPressed || input.mythicJustPressed)
+      ) {
+        this.khan2Timer = 0;
+      }
+      if (this.khan2Timer <= 0) {
+        this.khan2Phase = 'track_ram';
+        this.ram.active = true;
+        this.ram.x = Math.min(730, Math.max(660, p.x + 76));
+        this.ram.y = GROUND_Y - this.ram.h;
+        this.ram.facing = 1;
+        this.ram.waypointIndex = 0;
+        this.ram.state = 'look_back';
+        this.ram.stateTimer = 0.6;
+        this.ramTracks.push({ x: this.ram.x + 14, y: GROUND_Y, life: 9.0 });
+        p.desertHeat = 46;
+        soundEngine.playMythicSkill();
+        this.spawnParticles(this.ram.x + 14, GROUND_Y - 12, 20, '#22d3ee', 120, -80, 2);
+        this.dialogueQueue = [];
+        this.activeDialogue = null;
+        this.queueDialogue([KHAN2_DIALOGUES.ramAppear]);
+        this.showBanner('FOLLOW THE RAM & TURQUOISE TRACKS [K] →');
+      }
+      return;
+    }
+
+    if (this.khan2Phase === 'track_ram') {
+      const pCenter = p.x + p.w / 2;
+      const onTrail =
+        this.isPlayerInRamSanctuary() ||
+        p.mythicActiveTimer > 0 ||
+        this.ramTracks.some((tr) => Math.abs(pCenter - tr.x) <= 75);
+      const sorushBonus = this.hasRelic('sorush_whisper') ? 1.45 : 1;
+
+      if (onTrail) {
+        p.desertHeat = Math.max(18, p.desertHeat - dt * 26 * sorushBonus);
+      } else {
+        p.desertHeat = Math.min(100, p.desertHeat + dt * (this.hasRelic('sorush_whisper') ? 13 : 18.5));
+        if (p.desertHeat >= 75 && Math.random() < dt * 8) {
+          this.spawnParticles(pCenter, p.y + 4, 1, '#f97316', 20, -25, 2);
+        }
+        if (p.desertHeat >= 100) {
+          p.desertHeat = 60;
+          this.damagePlayer(1, -p.facing * 50);
+          this.showBanner('LOST THE RAM TRAIL! PRESS [K] OR FOLLOW TURQUOISE TRACKS');
+        }
+      }
+
+      if (p.x >= 1690) {
+        this.khan2Phase = 'oasis_wash';
+        p.desertHeat = 0;
+        p.hp = p.maxHp;
+        this.ram.waypointIndex = 8;
+        this.ram.x = 1765;
+        this.ram.state = 'idle';
+        this.ram.facing = 1;
+        soundEngine.playFanfare(true);
+        this.spawnParticles(1840, GROUND_Y - 28, 36, '#22d3ee', 160, 120, 3);
+        this.spawnParticles(1840, GROUND_Y - 20, 24, '#4ade80', 140, 100, 2);
+        this.dialogueQueue = [];
+        this.activeDialogue = null;
+        this.queueDialogue([KHAN2_DIALOGUES.oasisReached]);
+        this.showBanner('MIRACULOUS OASIS! WASH RAKHSH BY SPRING [J / K]');
+      }
+      return;
+    }
+
+    if (this.khan2Phase === 'oasis_wash' || this.khan2Phase === 'oasis_hunt') {
+      p.desertHeat = 0;
+      if (p.x < 1625) {
+        p.x = 1625;
+        p.vx = Math.max(0, p.vx);
+      }
+      this.khan2Timer = Math.max(0, this.khan2Timer - dt);
+
+      if (this.khan2Phase === 'oasis_hunt' && this.onagers.length > 0 && !this.onagerHunted) {
+        const o = this.onagers[0];
+        o.animTime += dt;
+        o.state = 'run';
+        if (o.vx === 0) o.vx = -115;
+        o.x += o.vx * dt;
+        if (o.x <= 1985) {
+          o.x = 1985;
+          o.facing = 1;
+          o.vx = 115;
+        } else if (o.x >= 2250) {
+          o.x = 2250;
+          o.facing = -1;
+          o.vx = -115;
+        }
+      }
+      return;
+    }
+
+    if (this.khan2Phase === 'oasis_oath') {
+      p.desertHeat = 0;
+      p.vx = 0;
+      this.khan2Timer = Math.max(0, this.khan2Timer - dt);
+      if (this.khan2Timer <= 0) {
+        this.score += 350;
+        this.bestScore = Math.max(this.bestScore, this.score);
+        this.highestReachedStage = Math.max(this.highestReachedStage, 3);
+        this.outcome = 'stage_clear';
+        this.outcomeDelayTimer = 0.25;
+      }
+    }
+  }
+
+  private resolveHorizontalWallOverlap(ent: { x: number; y: number; w: number; h: number; vx: number }): void {
+    for (const plat of this.platforms) {
+      if (plat.kind === 'barricade' || plat.kind === 'reeds') {
+        if (this.overlaps(ent.x, ent.y, ent.w, ent.h, plat.x, plat.y, plat.w, plat.h)) {
+          if (ent.vx > 0) ent.x = plat.x - ent.w;
+          else if (ent.vx < 0) ent.x = plat.x + plat.w;
+          else {
+            ent.x = ent.x + ent.w / 2 <= plat.x + plat.w / 2 ? plat.x - ent.w : plat.x + plat.w;
+          }
+          ent.vx = 0;
+        }
+      }
+    }
+  }
+
+  public isPlatformSolid(plat: PlatformDef): boolean {
+    if (plat.kind === 'reeds') {
+      return false;
+    }
+    if (plat.kind === 'mirage') {
+      const platCenter = plat.x + plat.w / 2;
+      if (this.player.mythicActiveTimer > 0) {
+        return true;
+      }
+      if (this.ram.active) {
+        const ramCenter = this.ram.x + this.ram.w / 2;
+        if (Math.abs(ramCenter - platCenter) <= 145) {
+          return true;
+        }
+      }
+      return this.ramTracks.some((tr) => Math.abs(tr.x - platCenter) <= 95);
+    }
+    if (plat.kind === 'glamour') {
+      return this.player.mythicActiveTimer > 0;
+    }
+    return true;
+  }
+
+  private updateRamGuardian(dt: number): void {
+    const ram = this.ram;
+    const p = this.player;
+    const waypoints = [750, 915, 960, 1110, 1275, 1340, 1470, 1635, 1775];
+    ram.animTime += dt;
+    if (ram.barkCooldown > 0) ram.barkCooldown = Math.max(0, ram.barkCooldown - dt);
+
+    if (
+      this.khan2Phase === 'oasis_wash' ||
+      this.khan2Phase === 'oasis_hunt' ||
+      this.khan2Phase === 'oasis_oath'
+    ) {
+      ram.vx = 0;
+      ram.x = 1765;
+      ram.y = GROUND_Y - ram.h;
+      ram.facing = 1;
+      ram.state = 'idle';
+      return;
+    }
+
+    const pCenter = p.x + p.w / 2;
+    const ramCenter = ram.x + ram.w / 2;
+    if (
+      this.ramTracks.length === 0 ||
+      Math.abs(this.ramTracks[this.ramTracks.length - 1].x - ramCenter) >= 28
+    ) {
+      this.ramTracks.push({ x: ramCenter, y: GROUND_Y, life: 8.5 });
+    }
+
+    if (ram.state === 'charge') {
+      ram.stateTimer -= dt;
+      const dxCharge = ram.chargeTargetX - ramCenter;
+      const stepDir = Math.abs(dxCharge) > 8 ? (Math.sign(dxCharge) as 1 | -1) : ram.facing;
+      ram.facing = stepDir;
+      ram.vx = stepDir * 330;
+      ram.x += ram.vx * dt;
+      ram.y = GROUND_Y - ram.h;
+      ram.x = Math.max(16, Math.min(this.level.levelWidth - ram.w - 16, ram.x));
+
+      if (Math.random() < dt * 28) {
+        this.spawnParticles(ram.x + ram.w / 2, ram.y + ram.h / 2, 2, '#25b0c4', 85, -35, 2);
+      }
+
+      for (const e of this.enemies) {
+        if (e.state === 'ko' || e.hitFlashTimer > 0) continue;
+        if (this.overlaps(ram.x - 6, ram.y - 6, ram.w + 12, ram.h + 12, e.x, e.y, e.w, e.h)) {
+          e.shieldBroken = true;
+          e.state = 'stunned';
+          e.stateTimer = 1.8;
+          this.damageEnemy(e, 24, ram.facing * 150);
+        }
+      }
+
+      if (this.bossArenaLocked && this.boss.state !== 'ko') {
+        const b = this.boss;
+        if (
+          (b.veiled || b.cloneX !== null || b.hitReactTimer <= 0) &&
+          this.overlaps(ram.x - 6, ram.y - 6, ram.w + 12, ram.h + 12, b.x, b.y, b.w, b.h)
+        ) {
+          b.veiled = false;
+          b.cloneX = null;
+          b.state = 'stunned';
+          b.stateTimer = 2.2;
+          this.damageBoss(28);
+          this.showBanner('CELESTIAL RAM SHATTERED THE MIRAGE VEIL!');
+        }
+      }
+
+      const overPit = this.level.hazards.some(
+        (h) => h.kind === 'quicksand' && ram.x + ram.w > h.x - 4 && ram.x < h.x + h.w + 4
+      );
+      if (overPit && Math.abs(ram.chargeTargetX - (ram.x + ram.w / 2)) < 24) {
+        ram.chargeTargetX += ram.facing * 60;
+      }
+      if (!overPit && (ram.stateTimer <= 0 || Math.abs(ram.chargeTargetX - (ram.x + ram.w / 2)) < 14)) {
+        ram.state = 'idle';
+        ram.stateTimer = 0.5;
+        ram.vx = 0;
+        while (ram.waypointIndex < waypoints.length - 1 && ram.x > waypoints[ram.waypointIndex]) {
+          ram.waypointIndex += 1;
+        }
+      }
+      return;
+    }
+
+    if (ram.state === 'leap') {
+      ram.vx = ram.facing * 235;
+      ram.vy += GRAVITY * dt;
+      ram.x += ram.vx * dt;
+      ram.y += ram.vy * dt;
+      if (ram.y + ram.h >= GROUND_Y) {
+        ram.y = GROUND_Y - ram.h;
+        ram.vy = 0;
+        ram.vx = 0;
+        ram.state = 'idle';
+        ram.stateTimer = 0.35;
+        this.spawnParticles(ram.x + ram.w / 2, GROUND_Y, 8, '#d4a243', 60, -80, 2);
+      }
+      return;
+    }
+
+    if (ram.state === 'cry') {
+      ram.stateTimer -= dt;
+      ram.vx = 0;
+      if (Math.random() < dt * 16) {
+        this.spawnParticles(ramCenter, ram.y + 4, 1, '#67e8f9', 50, -55, 2);
+      }
+      if (ram.stateTimer <= 0) {
+        ram.state = 'idle';
+        ram.stateTimer = 0.3;
+      }
+      return;
+    }
+
+    // Escort & Waypoint Progression across Khan II
+    if (this.bossArenaLocked) {
+      const desiredX = Math.max(
+        this.level.bossArenaX + 26,
+        Math.min(this.level.levelWidth - ram.w - 36, p.facing === 1 ? p.x - 56 : p.x + p.w + 28)
+      );
+      const dxArena = desiredX - ram.x;
+      if (Math.abs(dxArena) > 18) {
+        ram.facing = Math.sign(dxArena) as 1 | -1;
+        ram.vx = ram.facing * 88;
+        ram.x += ram.vx * dt;
+        ram.state = 'walk';
+      } else {
+        ram.vx = 0;
+        ram.facing = (this.boss.x >= ram.x ? 1 : -1) as 1 | -1;
+        ram.state = 'idle';
+      }
+      ram.y = GROUND_Y - ram.h;
+      return;
+    }
+
+    // Advance pit-edge waypoints once Rostam approaches each Mirage ravine
+    if (ram.waypointIndex === 0 && pCenter >= 690) {
+      ram.waypointIndex = 1;
+      ram.facing = 1;
+      ram.state = 'leap';
+      ram.vy = -315;
+      this.spawnParticles(ramCenter, GROUND_Y, 8, '#22d3ee', 55, -70, 2);
+      return;
+    }
+    if (ram.waypointIndex === 3 && pCenter >= 1065) {
+      ram.waypointIndex = 4;
+      ram.facing = 1;
+      ram.state = 'leap';
+      ram.vy = -315;
+      this.spawnParticles(ramCenter, GROUND_Y, 8, '#22d3ee', 55, -70, 2);
+      return;
+    }
+    if (ram.waypointIndex === 6 && pCenter >= 1425) {
+      ram.waypointIndex = 7;
+      ram.facing = 1;
+      ram.state = 'leap';
+      ram.vy = -315;
+      this.spawnParticles(ramCenter, GROUND_Y, 8, '#22d3ee', 55, -70, 2);
+      return;
+    }
+
+    const targetWp = waypoints[Math.min(ram.waypointIndex, waypoints.length - 1)];
+    const dxWp = targetWp - ram.x;
+
+    // Wait at current waypoint or if Rostam falls behind the trail
+    const playerLaggingBehind = pCenter < ramCenter - 82;
+    if (playerLaggingBehind) {
+      ram.vx = 0;
+      ram.facing = -1;
+      ram.state = 'look_back';
+      if (ram.barkCooldown <= 0) {
+        ram.barkCooldown = 4.5;
+        this.spawnBark(
+          ramCenter,
+          ram.y - 12,
+          'Follow my turquoise tracks, Hero!',
+          'ردپای فیروزه‌ای مرا گم مکن، پهلوان!',
+          true
+        );
+      }
+    } else if (Math.abs(dxWp) > 6) {
+      const speed = pCenter > ramCenter ? 124 : 98;
+      ram.facing = Math.sign(dxWp) as 1 | -1;
+      ram.vx = ram.facing * speed;
+      ram.x += ram.vx * dt;
+      ram.state = 'walk';
+    } else {
+      ram.vx = 0;
+      // Advance along non-pit waypoints automatically once Rostam closes distance
+      const isPitStop = ram.waypointIndex === 0 || ram.waypointIndex === 3 || ram.waypointIndex === 6;
+      if (!isPitStop && ram.waypointIndex < waypoints.length - 1 && pCenter >= ramCenter - 65) {
+        ram.waypointIndex += 1;
+        ram.state = 'walk';
+      } else {
+        ram.facing = pCenter < ramCenter - 12 ? -1 : 1;
+        ram.state = pCenter < ramCenter - 26 ? 'look_back' : 'idle';
+      }
+    }
+    ram.y = GROUND_Y - ram.h;
+  }
+
+  private performMeleeHitbox(): void {
+    const p = this.player;
+    p.attackCount = (p.attackCount ?? 0) + 1;
+    if (this.hasRelic('arrow_of_arash') && p.attackCount % 3 === 0) {
+      this.spawnProjectile({
+        fromPlayer: true,
+        kind: 'shockwave',
+        x: p.x + p.w / 2 + p.facing * 14,
+        y: p.y + 14,
+        vx: p.facing * 270,
+        vy: 0,
+        r: 10,
+        damage: 18,
+        maxLife: 0.65,
+        color: '#38bdf8',
+      });
+    }
+    const isFinisher = p.attackCombo === 0 || p.plunging;
+    const mounted = (p.mountedTimer ?? 0) > 0;
+    const reach = (this.hasRelic('wrath_of_sam') ? 46 : 38) + (isFinisher ? 8 : 0) + (mounted ? 10 : 0);
+    const furyBonus = p.furyTimer > 0 ? 4 : 0;
+    const rawBase = (this.hasRelic('wrath_of_sam') ? 22 : 16) + furyBonus;
+    const baseDmg = Math.round(rawBase * (isFinisher ? 1.35 : 1) * (mounted ? 1.15 : 1));
+    const hx = p.facing === 1 ? p.x + p.w - 4 : p.x - reach + 4;
+    const hy = p.y - 6;
+    const hw = reach;
+    const hh = p.h + 10;
+
+    for (const e of this.enemies) {
+      if (e.state === 'ko') continue;
+      if (this.overlaps(hx, hy, hw, hh, e.x, e.y, e.w, e.h)) {
+        const guardUp = e.state === 'patrol' || e.state === 'windup';
+        const pCenter = p.x + p.w / 2;
+        const eCenter = e.x + e.w / 2;
+        const attackingFront =
+          e.facing !== p.facing &&
+          (e.facing === 1 ? pCenter >= eCenter - 6 : pCenter <= eCenter + 6);
+
+        if (e.archetype === 'shield_guard' && !e.shieldBroken && guardUp && attackingFront) {
+          const hits = (e.shieldHits ?? 0) + 1;
+          e.shieldHits = hits;
+          const breakThreshold = this.hasRelic('gorz_of_fereydun')
+            ? 1
+            : this.hasRelic('wrath_of_sam') || !p.grounded
+            ? 2
+            : 3;
+          if (hits >= breakThreshold) {
+            e.shieldBroken = true;
+            e.state = 'stunned';
+            e.stateTimer = 1.8;
+            soundEngine.playShieldBreak();
+            this.hitstopTimer = 0.05;
+            this.addTrauma(0.32);
+            this.spawnParticles(eCenter, e.y + 12, 16, '#d4a243', 130, 160, 3);
+            this.showBanner('BRONZE SHIELD SHATTERED!');
+            this.damageEnemy(e, Math.round(baseDmg * 0.6), p.facing * 95);
+          } else {
+            p.vx = -p.facing * 60;
+            soundEngine.playShieldClang();
+            this.spawnParticles(eCenter, e.y + 12, 8, '#94a3b8', 80, 160, 2);
+            this.showBanner('BRONZE SHIELD! STRIKE TWICE MORE, BAIT SWING, OR FLANK');
+          }
+          continue;
+        }
+        let dmg = baseDmg;
+        if (e.state === 'stunned') {
+          if (this.hasRelic('crown_of_kawus')) dmg *= 2;
+          if (this.hasRelic('gorz_of_fereydun')) dmg = Math.round(dmg * 1.25);
+        }
+        if (this.hasRelic('atashkadeh_ember')) {
+          e.burnTimer = 3.0;
+        }
+        this.damageEnemy(e, dmg, p.facing * 170);
+        p.spirit = Math.min(p.maxSpirit, p.spirit + 14);
+        p.furyTimer = Math.max(p.furyTimer, 2.2);
+      }
+    }
+
+    if (this.level.playableHero === 'rakhsh') {
+      if (this.bossArenaLocked && this.boss.state !== 'ko' && !this.boss.stalkPhase) {
+        const b = this.boss;
+        const rReach = 48;
+        const rx = p.facing === 1 ? p.x + p.w - 4 : p.x - rReach + 4;
+        const ry = p.y - 10;
+        if (this.overlaps(rx, ry, rReach, p.h + 16, b.x, b.y, b.w, b.h)) {
+          if (b.state === 'windup' || b.state === 'active') {
+            b.state = 'stunned';
+            b.stateTimer = 1.05;
+            b.backExposedTimer = 1.6;
+            b.vx = 1 * 215; // Push Shir-e Jiyan away from sleeping Rostam toward right reeds
+            b.vy = -85;
+            this.damageBoss(22);
+            if (b.hp > 0) {
+              p.spirit = Math.min(p.maxSpirit, p.spirit + 25);
+              this.hitstopTimer = 0.065;
+              this.addTrauma(0.42);
+              soundEngine.playShieldBreak();
+              this.spawnParticles(b.x + b.w / 2, b.y + 12, 22, '#fbbf24', 150, 140, 3);
+              this.showBanner('FORE-HOOVES SHATTERED LION’S LUNGE!');
+              this.spawnBark(
+                p.x + p.w / 2,
+                p.y - 12,
+                KHAN1_COMBAT_BARKS.hoofBreak.text,
+                KHAN1_COMBAT_BARKS.hoofBreak.persianText,
+                true
+              );
+            }
+          } else {
+            b.vx = 1 * 150;
+            b.backExposedTimer = Math.max(b.backExposedTimer ?? 0, b.state === 'stunned' ? 1.2 : 0.45);
+            this.damageBoss(14);
+            p.spirit = Math.min(p.maxSpirit, p.spirit + 12);
+          }
+        }
+      }
+      return;
+    }
+
+    if (this.bossArenaLocked && this.boss.state !== 'ko') {
+      const b = this.boss;
+      if (this.overlaps(hx, hy, hw, hh, b.x, b.y, b.w, b.h)) {
+        if (b.veiled) {
+          const chipDmg = Math.max(4, Math.round(baseDmg * 0.35));
+          this.damageBoss(chipDmg);
+          p.spirit = Math.min(p.maxSpirit, p.spirit + 18);
+          this.spawnParticles(b.x + b.w / 2, b.y + b.h / 2, 10, '#a855f7', 90, 80, 2);
+          this.showBanner(`VEILED SHADOW ARMOR! PRESS [K] (${this.level.mechanicName.toUpperCase()})`);
+        } else if (b.id === 'arzhang' && b.shielded && b.state === 'idle' && b.facing !== p.facing) {
+          soundEngine.playShieldClang();
+          p.vx = -p.facing * 80;
+          this.spawnParticles(b.x + b.w / 2, b.y + 18, 10, '#f6ad55', 100, 120, 2);
+          this.showBanner('ARZHANG’S IRON GUARD! PRESS [K] ZOR-E YAZDANI OR FLANK');
+        } else {
+          let dmg = b.state === 'stunned' ? baseDmg + 6 : baseDmg;
+          if (b.state === 'stunned' && this.hasRelic('crown_of_kawus')) {
+            dmg = Math.round(dmg * 1.75);
+          }
+          if (this.hasRelic('atashkadeh_ember')) {
+            b.burnTimer = 3.0;
+          }
+          this.damageBoss(dmg);
+          p.spirit = Math.min(p.maxSpirit, p.spirit + 12);
+          p.furyTimer = Math.max(p.furyTimer, 2.2);
+        }
+      }
+    }
+
+    for (const proj of this.projectiles) {
+      if (!proj.active || proj.fromPlayer) continue;
+      if (this.overlaps(hx, hy, hw, hh, proj.x - proj.r, proj.y - proj.r, proj.r * 2, proj.r * 2)) {
+        if (proj.kind === 'millstone' || this.level.mechanicId === 'millstone_parry') {
+          proj.fromPlayer = true;
+          proj.reflected = true;
+          proj.life = 0;
+          proj.maxLife = Math.max(proj.maxLife, 2.4);
+          proj.vx = p.facing * 240;
+          proj.vy = -60;
+          this.hitstopTimer = 0.05;
+          this.addTrauma(0.35);
+          soundEngine.playHeavyHit();
+          this.spawnParticles(proj.x, proj.y, 14, '#f59e0b', 120, 100, 3);
+        } else {
+          proj.active = false;
+          this.spawnParticles(proj.x, proj.y, 6, proj.color, 70, 100, 2);
+        }
+      }
+    }
+  }
+
+  private performRakhshBiteHitbox(): void {
+    const p = this.player;
+    const b = this.boss;
+    if (this.level.playableHero !== 'rakhsh' || !this.bossArenaLocked || b.state === 'ko' || b.stalkPhase) return;
+    const reach = 50;
+    const hx = p.facing === 1 ? p.x + p.w - 4 : p.x - reach + 4;
+    const hy = p.y - 8;
+    if (!this.overlaps(hx, hy, reach, p.h + 14, b.x, b.y, b.w, b.h)) return;
+
+    const behindLion =
+      (p.x + p.w / 2 < b.x + b.w / 2 && b.facing === 1) ||
+      (p.x + p.w / 2 > b.x + b.w / 2 && b.facing === -1);
+    const exposed = behindLion || (b.backExposedTimer ?? 0) > 0 || b.state === 'stunned';
+    if (exposed) {
+      b.state = 'stunned';
+      b.stateTimer = 0.85;
+      b.backExposedTimer = 0;
+      b.vx = 0;
+      b.vy = 165;
+      this.damageBoss(32);
+      this.score += 150;
+      this.bestScore = Math.max(this.bestScore, this.score);
+      if (b.hp > 0) {
+        this.hitstopTimer = 0.075;
+        this.addTrauma(0.58);
+        soundEngine.playShieldBreak();
+        this.spawnParticles(b.x + b.w / 2, b.y + b.h * 0.4, 28, '#dc2626', 165, 175, 3);
+        this.showBanner('KEEN-TEETH BACK-BITE — LION RENT UPON THE DUST!');
+        this.spawnBark(
+          p.x + p.w / 2,
+          p.y - 12,
+          KHAN1_COMBAT_BARKS.backBite.text,
+          KHAN1_COMBAT_BARKS.backBite.persianText,
+          true
+        );
+      }
+    } else {
+      b.vx = p.facing * 115;
+      this.damageBoss(12);
+      this.spawnParticles(b.x + b.w / 2, b.y + b.h * 0.4, 12, '#ef4444', 110, 120, 2);
+    }
+  }
+
+  public triggerMythicMechanic(): void {
+    const p = this.player;
+    const mech = this.level.mechanicId;
+    if (this.level.playableHero === 'rakhsh') {
+      if ((p.bitePhase ?? 'none') === 'none') {
+        p.mythicCooldown = 0.52;
+        p.bitePhase = 'windup';
+        p.biteTimer = 0.06;
+        p.vx = p.facing * 220;
+        soundEngine.playSwing();
+      }
+      return;
+    }
+    if (mech === 'zabol_hunt') {
+      p.mythicCooldown = 0.42;
+      p.mythicCastTimer = 0.36;
+      if (this.prologuePhase === 'hunt') {
+        this.castPrologueKamand();
+      } else if (this.prologuePhase === 'camp') {
+        if (Math.abs(p.x + p.w / 2 - 2070) <= 84) {
+          this.ignitePrologueCampfire();
+        } else {
+          this.showBanner('APPROACH DRY BRUSHPILE TO KINDLE FIRE →');
+        }
+      } else if (this.prologuePhase === 'courtyard') {
+        this.showBanner('MEET ZAL, RUDABEH & MOUNT RAKHSH AT GATE →');
+      }
+      return;
+    }
+
+    if (mech === 'oasis_spring' && (this.khan2Phase === 'oasis_wash' || this.khan2Phase === 'oasis_hunt')) {
+      if (this.khan2Phase === 'oasis_wash') {
+        this.washRakhshAtOasis();
+      } else {
+        this.fireOasisBowArrow();
+      }
+      return;
+    }
+
+    const mythicScale = this.hasRelic('derafsh_kaviani') ? 1.35 : 1;
+    p.spirit = Math.max(0, p.spirit - 28);
+    p.mythicCooldown = this.hasRelic('farr_izadi') ? 0.48 : 0.75;
+    p.mythicCastTimer = 0.36;
+    soundEngine.playMythicSkill();
+    this.addTrauma(0.3);
+
+    // Rostam lore-accurate mythic battle cry
+    const line = ROSTAM_BARKS.mythic[Math.floor(Math.random() * ROSTAM_BARKS.mythic.length)];
+    this.spawnBark(p.x + p.w / 2, p.y - 12, line.text, line.persianText, true);
+
+    switch (mech) {
+      case 'rakhsh_charge': {
+        p.mythicActiveTimer = 1.2;
+        p.mountedTimer = 4.2;
+        p.vx = p.facing * 230;
+        this.showBanner('RAKHSH STAMPEDE!');
+        const spawnX = p.facing === 1 ? p.x + p.w - 4 : p.x + 4;
+        this.spawnProjectile({
+          fromPlayer: true,
+          kind: 'rakhsh_summon',
+          x: spawnX,
+          y: p.y + 8,
+          vx: p.facing * 270,
+          vy: 0,
+          r: 20,
+          damage: Math.round(28 * mythicScale),
+          maxLife: 1.1,
+          color: '#eab64d',
+          hideHorse: true,
+        });
+        this.spawnParticles(p.x + p.w / 2, p.y + p.h / 2, 18, '#eab64d', 130, 120, 3);
+        break;
+      }
+
+      case 'oasis_spring': {
+        p.mythicActiveTimer = 5.5;
+        p.desertHeat = 0;
+        if (p.hp < p.maxHp) {
+          p.hp = Math.min(p.maxHp, p.hp + 1);
+        }
+        if (this.ram.active) {
+          this.ram.state = 'cry';
+          this.ram.stateTimer = 0.72;
+          for (let tx = 0; tx <= 180; tx += 36) {
+            this.ramTracks.push({
+              x: Math.min(this.level.levelWidth - 40, this.ram.x + 14 + tx),
+              y: GROUND_Y,
+              life: 8.5,
+            });
+          }
+          this.showBanner('CELESTIAL RAM ILLUMINATES MIRAGE TRACKS!');
+        } else {
+          this.showBanner('YAZDAN’S BREATH COOLS THE SCORCHING SUN!');
+        }
+        this.spawnParticles(p.x + p.w / 2, p.y + p.h / 2, 22, '#22d3ee', 120, 60, 3);
+        break;
+      }
+
+      case 'babr_flame_ward': {
+        p.mythicActiveTimer = 5.0;
+        for (const e of this.enemies) {
+          if (e.state !== 'ko' && Math.abs(e.x - p.x) < 115) {
+            e.shieldBroken = true;
+            e.state = 'stunned';
+            e.stateTimer = 1.6;
+          }
+        }
+        if (this.boss.id === 'azhdaha') {
+          this.boss.veiled = false;
+          this.boss.state = 'stunned';
+          this.boss.stateTimer = 2.1;
+          // Lore-accurate: Yazdan illuminates the dark and Rakhsh bites Azhdaha's shoulder!
+          this.spawnProjectile({
+            fromPlayer: true,
+            kind: 'rakhsh_summon',
+            x: p.facing === 1 ? p.x - 18 : p.x + p.w + 18,
+            y: p.y + 8,
+            vx: p.facing * 265,
+            vy: 0,
+            r: 18,
+            damage: Math.round(22 * mythicScale),
+            maxLife: 0.9,
+            color: '#f4b942',
+          });
+        }
+        this.showBanner('LIGHT OF YAZDAN — DRAGON REVEALED & RAKHSH STRIKES!');
+        this.spawnParticles(p.x + p.w / 2, p.y + p.h / 2, 24, '#f4b942', 140, 80, 3);
+        break;
+      }
+
+      case 'tanbur_truth': {
+        p.mythicActiveTimer = 5.5;
+        for (const e of this.enemies) {
+          if (e.state !== 'ko' && Math.abs(e.x - p.x) < 125) {
+            e.shieldBroken = true;
+            e.state = 'stunned';
+            e.stateTimer = 1.6;
+          }
+        }
+        if (this.boss.id === 'jadugar') {
+          this.boss.veiled = false;
+          this.boss.state = 'stunned';
+          this.boss.stateTimer = 2.2;
+        }
+        for (const proj of this.projectiles) {
+          if (proj.active && !proj.fromPlayer) {
+            proj.active = false;
+            this.spawnParticles(proj.x, proj.y, 6, '#28968c', 80, 60, 2);
+          }
+        }
+        this.showBanner('CHORD OF YAZDAN — ILLUSIONS DISPELLED!');
+        this.spawnParticles(p.x + p.w / 2, p.y + p.h / 2, 24, '#28968c', 150, 40, 3);
+        break;
+      }
+
+      case 'kamand_lasso': {
+        p.mythicActiveTimer = 0.65;
+        let grappledLantern: StagePropDef | null = null;
+        let bestScore = 190;
+        for (const prop of this.props) {
+          if (prop.kind !== 'grapple_lantern') continue;
+          const dx = prop.x - (p.x + p.w / 2);
+          const dy = prop.y - (p.y + p.h / 2);
+          const dist = Math.hypot(dx, dy);
+          if (dist >= 190) continue;
+          // Prefer lanterns in front of Rostam
+          const facingPenalty = dx * p.facing < -16 ? 70 : 0;
+          if (dist + facingPenalty < bestScore) {
+            bestScore = dist + facingPenalty;
+            grappledLantern = prop;
+          }
+        }
+
+        if (grappledLantern) {
+          p.spirit = Math.min(p.maxSpirit, p.spirit + 20);
+          p.lassoTarget = { x: grappledLantern.x, y: grappledLantern.y };
+          const dx = grappledLantern.x - (p.x + p.w / 2);
+          p.vx = Math.max(-250, Math.min(250, dx * 2.15));
+          p.vy = -295;
+          p.grounded = false;
+          p.airJumpsLeft = p.maxAirJumps;
+          this.showBanner('KAMAND GRAPPLE!');
+          this.spawnParticles(grappledLantern.x, grappledLantern.y, 14, '#f59e0b', 100, 80, 2);
+        } else {
+          p.mountedTimer = Math.max(p.mountedTimer ?? 0, 1.8);
+          p.lassoTarget = { x: p.x + p.facing * 120, y: p.y + 12 };
+          this.spawnProjectile({
+            fromPlayer: true,
+            kind: 'kamand_rope',
+            x: p.x + p.w / 2,
+            y: p.y + 12,
+            vx: p.facing * 280,
+            vy: -20,
+            r: 12,
+            damage: Math.round(20 * mythicScale),
+            maxLife: 0.55,
+            color: '#f59e0b',
+          });
+          this.showBanner('KAMAND-E SHAST-KHAM CAST!');
+        }
+        break;
+      }
+
+      case 'gorz_quake': {
+        p.mythicActiveTimer = 0.8;
+        this.hitstopTimer = 0.06;
+        this.addTrauma(0.6);
+        this.showBanner('ZOR-E YAZDANI EARTH-SLAM!');
+        this.platforms = this.platforms.filter((plat) => {
+          if (plat.kind === 'barricade' && Math.abs(plat.x - p.x) < 150) {
+            this.spawnParticles(plat.x + 12, plat.y + 24, 22, '#f6ad55', 150, 220, 3);
+            return false;
+          }
+          return true;
+        });
+        for (const e of this.enemies) {
+          if (e.state !== 'ko' && Math.abs(e.x - p.x) < 150) {
+            e.shieldBroken = true;
+            e.state = 'stunned';
+            e.stateTimer = 2.2;
+            this.damageEnemy(e, Math.round(22 * mythicScale), Math.sign(e.x - p.x || p.facing) * 140);
+          }
+        }
+        if (this.bossArenaLocked && Math.abs(this.boss.x - p.x) < 185) {
+          this.boss.shielded = false;
+          this.boss.state = 'stunned';
+          this.boss.stateTimer = 2.2;
+          this.damageBoss(Math.round(26 * mythicScale));
+        }
+        this.spawnParticles(p.x + p.w / 2, p.y + p.h, 26, '#f6ad55', 160, 180, 3);
+        break;
+      }
+
+      case 'millstone_parry': {
+        p.mythicActiveTimer = 3.5;
+        if (this.boss.id === 'div_e_sepid') {
+          this.boss.veiled = false;
+        }
+        this.showBanner('SOLAR CRESCENT OF BABR-E BAYAN!');
+        this.spawnProjectile({
+          fromPlayer: true,
+          kind: 'shockwave',
+          x: p.x + p.w / 2 + p.facing * 16,
+          y: p.y + 14,
+          vx: p.facing * 250,
+          vy: 0,
+          r: 16,
+          damage: Math.round(26 * mythicScale),
+          maxLife: 0.75,
+          color: '#f59e0b',
+        });
+        for (const proj of this.projectiles) {
+          if (proj.active && !proj.fromPlayer && Math.hypot(proj.x - p.x, proj.y - p.y) < 110) {
+            proj.fromPlayer = true;
+            proj.reflected = true;
+            proj.life = 0;
+            proj.maxLife = Math.max(proj.maxLife, 2.4);
+            proj.vx = p.facing * 260;
+            proj.vy = -40;
+            proj.damage = 30;
+          }
+        }
+        this.spawnParticles(p.x + p.w / 2, p.y + p.h / 2, 24, '#f59e0b', 150, 90, 3);
+        break;
+      }
+    }
+  }
+
+  private updatePropsAndHazards(dt: number): void {
+    const p = this.player;
+
+    for (let i = this.props.length - 1; i >= 0; i--) {
+      const prop = this.props[i];
+      if (prop.kind === 'oasis_fountain') {
+        if (Math.abs(p.x + p.w / 2 - prop.x) < 28 && Math.abs(p.y + p.h - prop.y) < 36) {
+          p.desertHeat = Math.max(0, p.desertHeat - dt * 90);
+          p.spirit = Math.min(p.maxSpirit, p.spirit + dt * 25);
+        }
+      } else if (prop.kind === 'atashkadeh_shrine' && !prop.used) {
+        if (Math.abs(p.x + p.w / 2 - prop.x) < 24 && Math.abs(p.y + p.h - prop.y) < 36) {
+          prop.used = true;
+          p.hp = Math.min(p.maxHp, p.hp + 2);
+          p.flasks = Math.min(p.maxFlasks, p.flasks + 1);
+          p.spirit = p.maxSpirit;
+          this.score += 200;
+          soundEngine.playPickup();
+          this.spawnParticles(prop.x, prop.y - 16, 22, '#f59e0b', 110, 80, 2);
+          this.showBanner('ATASHKADEH SHRINE — FLASK & VITALITY RESTORED');
+          this.spawnBark(p.x + p.w / 2, p.y - 14, 'Sacred fire, steady my arm.', 'آتشِ پاک، بازویم را نیرو بخش!', true);
+        }
+      } else if (prop.kind === 'millstone_chute') {
+        // Khan VII signature: a chute lobs a bouncing millstone at a player approaching from the left.
+        const dx = prop.x - (p.x + p.w / 2);
+        if (!this.bossArenaLocked && dx > 40 && dx < 300) {
+          prop.timer = (prop.timer ?? 0.55) - dt;
+          if (prop.timer <= 0) {
+            prop.timer = 3.4;
+            this.spawnProjectile({
+              fromPlayer: false,
+              kind: 'millstone',
+              x: prop.x - 10,
+              y: GROUND_Y - 46,
+              vx: -118,
+              vy: -20,
+              r: 10,
+              damage: 1,
+              maxLife: 3.2,
+              color: this.level.palette.hazard,
+            });
+            if (!prop.used) {
+              prop.used = true;
+              this.showBanner('MILLSTONE! JUMP IT — OR [K] TO REFLECT IT');
+            }
+          }
+        } else if (prop.timer !== undefined && prop.timer < 0.55) {
+          prop.timer = 0.55;
+        }
+      } else if (prop.kind === 'pomegranate_pickup') {
+        if (this.overlaps(p.x, p.y, p.w, p.h, prop.x - 10, prop.y - 16, 20, 20)) {
+          p.hp = Math.min(p.maxHp, p.hp + 2);
+          p.spirit = Math.min(p.maxSpirit, p.spirit + 35);
+          this.score += 150;
+          soundEngine.playPickup();
+          this.spawnParticles(prop.x, prop.y - 8, 14, '#be123c', 95, 140, 2);
+          this.showBanner('SACRED POMEGRANATE — VITALITY RESTORED');
+          this.props.splice(i, 1);
+        }
+      }
+    }
+
+    for (const haz of this.level.hazards) {
+      if (this.overlaps(p.x + 2, p.y + 4, p.w - 4, p.h - 2, haz.x, haz.y, haz.w, haz.h)) {
+        if (haz.kind === 'lava_vent' && this.level.mechanicId === 'babr_flame_ward' && p.mythicActiveTimer > 0) {
+          p.vy = -210;
+          continue;
+        }
+        p.vy = -235;
+        p.grounded = false;
+        this.damagePlayer(1, -p.facing * 90);
+      }
+    }
+  }
+
+  private updateEnemies(dt: number): void {
+    const p = this.player;
+    const diffScale = 1 + this.khanDepth * 0.14;
+    const maxAttackers = 2 + Math.floor(this.khanDepth / 2);
+    let activeAttackers = 0;
+    for (const e of this.enemies) {
+      if (e.state === 'windup' || e.state === 'active') activeAttackers++;
+    }
+
+    for (let i = this.enemies.length - 1; i >= 0; i--) {
+      const e = this.enemies[i];
+
+      if (e.state === 'ko') {
+        e.stateTimer -= dt;
+        e.x += e.vx * dt;
+        e.y += e.vy * dt;
+        e.vy += GRAVITY * dt;
+        e.koAngle += dt * 9;
+        if (e.stateTimer <= 0) {
+          this.enemies.splice(i, 1);
+        }
+        continue;
+      }
+
+      // Burn damage over time (Ember of Adur Farnbag relic)
+      if (e.burnTimer > 0) {
+        e.burnTimer -= dt;
+        if (Math.random() < dt * 4) {
+          this.damageEnemy(e, 2, 0, true);
+          if (e.hp <= 0) continue;
+        }
+      }
+
+      if (e.state === 'stunned') {
+        e.stateTimer -= dt;
+        e.vx *= 0.85;
+        if (e.stateTimer <= 0) {
+          e.state = 'patrol';
+          e.stateTimer = 0.5;
+        }
+        continue;
+      }
+
+      const dx = p.x - e.x;
+      const absDx = Math.abs(dx);
+      const segLo = Math.min(e.x + e.w / 2, p.x + p.w / 2);
+      const segHi = Math.max(e.x + e.w / 2, p.x + p.w / 2);
+      const wallBlocked = this.platforms.some(
+        (plat) => (plat.kind === 'reeds' || plat.kind === 'barricade') && plat.x + plat.w > segLo && plat.x < segHi
+      );
+      if (e.state === 'patrol') {
+        const desiredFacing: 1 | -1 = dx >= 0 ? 1 : -1;
+        if (e.archetype === 'shield_guard') {
+          if (desiredFacing === e.facing) {
+            e.turnTimer = 0;
+          } else if (!e.turnTimer || e.turnTimer <= 0) {
+            e.turnTimer = 0.45;
+          } else {
+            e.turnTimer -= dt;
+            if (e.turnTimer <= 0) {
+              e.facing = desiredFacing;
+              e.turnTimer = 0;
+            }
+          }
+        } else {
+          e.facing = desiredFacing;
+        }
+      }
+
+      // Monsters spot colossal Tahamtan: lesser foes briefly step back in dread while rallying
+      if (!wallBlocked && !e.barked && absDx < 150) {
+        e.barked = true;
+        if (!e.elite && e.archetype !== 'shield_guard') {
+          e.vx = -Math.sign(dx || 1) * 58;
+          e.stateTimer = Math.max(e.stateTimer, 0.28);
+        }
+        const pool = ENEMY_BARKS[e.archetype];
+        const bark = pool[e.id % pool.length];
+        this.spawnBark(e.x + e.w / 2, e.y - 12, bark.text, bark.persianText, false);
+      }
+
+      if (e.state === 'patrol') {
+        e.stateTimer -= dt;
+        const moveScale = Math.min(1.55, diffScale);
+        if (wallBlocked) {
+          e.vx = 0;
+        } else if (e.archetype === 'prowler') {
+          if (absDx < 220) {
+            e.vx = Math.sign(dx) * (e.elite ? 108 : 92) * moveScale;
+            if (absDx < 32 && e.stateTimer <= 0 && activeAttackers < maxAttackers) {
+              e.state = 'windup';
+              e.stateTimer = Math.max(0.18, 0.27 / Math.min(1.35, diffScale));
+              e.vx = 0;
+              activeAttackers++;
+            }
+          } else {
+            e.vx = Math.sin(this.worldTime * 2 + e.id) * 38;
+          }
+        } else if (e.archetype === 'archer') {
+          if (absDx < 75) e.vx = -Math.sign(dx) * 74 * moveScale;
+          else if (absDx > 165 && absDx < 270) e.vx = Math.sign(dx) * 58 * moveScale;
+          else e.vx = 0;
+          if (absDx < 245 && e.stateTimer <= 0 && activeAttackers < maxAttackers) {
+            e.state = 'windup';
+            e.stateTimer = Math.max(0.24, 0.34 / Math.min(1.35, diffScale));
+            e.vx = 0;
+            activeAttackers++;
+          }
+        } else if (e.archetype === 'lancer') {
+          if (absDx < 195 && Math.abs(p.y - e.y) < 38 && e.stateTimer <= 0 && activeAttackers < maxAttackers) {
+            e.state = 'windup';
+            e.stateTimer = Math.max(0.26, 0.36 / Math.min(1.35, diffScale));
+            e.vx = 0;
+            activeAttackers++;
+          } else {
+            const patrolOffset = e.x - e.spawnX;
+            if (Math.abs(patrolOffset) > 65) e.vx = -Math.sign(patrolOffset) * 52 * moveScale;
+            else if (Math.abs(e.vx) < 10) e.vx = 52 * moveScale;
+          }
+        } else if (e.archetype === 'shield_guard') {
+          if (e.turnTimer && e.turnTimer > 0) {
+            e.vx = 0;
+          } else if (absDx < 185) {
+            e.vx = Math.sign(dx) * 44 * moveScale;
+            if (absDx < 36 && e.stateTimer <= 0 && activeAttackers < maxAttackers) {
+              e.state = 'windup';
+              e.stateTimer = Math.max(0.24, 0.34 / Math.min(1.35, diffScale));
+              e.vx = 0;
+              activeAttackers++;
+            }
+          } else {
+            e.vx = 0;
+          }
+        }
+      } else if (e.state === 'windup') {
+        e.stateTimer -= dt;
+        if (e.stateTimer <= 0) {
+          e.state = 'active';
+          const projScale = Math.min(1.5, diffScale);
+          if (e.archetype === 'archer') {
+            e.stateTimer = 0.14;
+            this.spawnProjectile({
+              fromPlayer: false,
+              kind: 'arrow',
+              x: e.x + (e.facing === 1 ? e.w : 0),
+              y: e.y + 12,
+              vx: e.facing * 195 * projScale,
+              vy: -14,
+              r: 4,
+              damage: 1,
+              maxLife: 1.7,
+              color: this.level.palette.hazard,
+            });
+            // Elites & late Khans loose an angled skyward pressure shot!
+            if (e.elite || this.khanDepth >= 2) {
+              this.spawnProjectile({
+                fromPlayer: false,
+                kind: 'arrow',
+                x: e.x + (e.facing === 1 ? e.w : 0),
+                y: e.y + 10,
+                vx: e.facing * 175 * projScale,
+                vy: -78,
+                r: 4,
+                damage: 1,
+                maxLife: 1.6,
+                color: this.level.palette.hazard,
+              });
+            }
+          } else if (e.archetype === 'lancer') {
+            e.stateTimer = 0.38;
+            e.vx = e.facing * (e.elite ? 235 : 210) * Math.min(1.35, diffScale);
+          } else if (e.archetype === 'prowler') {
+            e.stateTimer = 0.28;
+            e.vx = e.facing * 155 * Math.min(1.35, diffScale);
+            e.vy = -155;
+          } else {
+            e.stateTimer = 0.22;
+            e.vx = e.facing * 138 * Math.min(1.35, diffScale);
+          }
+        }
+      } else if (e.state === 'active') {
+        e.stateTimer -= dt;
+        if (this.overlaps(p.x, p.y, p.w, p.h, e.x, e.y, e.w, e.h)) {
+          const hitDmg = e.elite && this.khanDepth >= 4 ? 2 : 1;
+          this.damagePlayer(hitDmg, e.facing * 130);
+        }
+        if (e.stateTimer <= 0) {
+          e.state = 'recovery';
+          e.stateTimer = Math.max(0.28, 0.44 / Math.min(1.45, diffScale));
+          e.vx = 0;
+        }
+      } else if (e.state === 'recovery') {
+        e.stateTimer -= dt;
+        if (e.stateTimer <= 0) {
+          e.state = 'patrol';
+          e.stateTimer = Math.max(0.25, (e.archetype === 'shield_guard' ? 0.62 : 0.50) / Math.min(1.5, diffScale));
+        }
+      }
+
+      e.x += e.vx * dt;
+      if (e.vy !== 0 || e.y < GROUND_Y - e.h) {
+        e.y += e.vy * dt;
+        e.vy += GRAVITY * dt;
+        if (e.y >= GROUND_Y - e.h) {
+          e.y = GROUND_Y - e.h;
+          e.vy = 0;
+        }
+      }
+      e.x = Math.max(20, Math.min(this.level.levelWidth - e.w - 20, Math.max(e.spawnX - 160, Math.min(e.spawnX + 160, e.x))));
+      if (e.minX !== undefined && e.maxX !== undefined) {
+        // Stay on the ledge the enemy spawned on, and never wander into the calm zone before the arena.
+        const cap = e.spawnX < this.level.bossArenaX ? Math.min(e.maxX, this.level.bossArenaX - 110) : e.maxX;
+        e.x = Math.max(e.minX, Math.min(cap, e.x));
+      }
+      this.resolveHorizontalWallOverlap(e);
+    }
+  }
+
+  private updateBoss(dt: number): void {
+    const b = this.boss;
+    const p = this.player;
+    const diffScale = 1 + this.khanDepth * 0.10;
+    const enraged = b.hp <= b.maxHp * 0.55;
+
+    if (b.state === 'ko') {
+      b.stateTimer -= dt;
+      return;
+    }
+
+    if (enraged && Math.random() < dt * 14) {
+      this.spawnParticles(b.x + b.w / 2, b.y + b.h * 0.4, 1, '#dc2626', 45, -30, 2);
+    }
+
+    if (b.burnTimer > 0) {
+      b.burnTimer -= dt;
+      if (Math.random() < dt * 3.5) {
+        this.damageBoss(2, true);
+        if (b.hp <= 0) return;
+      }
+    }
+
+    if ((b.backExposedTimer ?? 0) > 0) {
+      b.backExposedTimer = Math.max(0, (b.backExposedTimer ?? 0) - dt);
+    }
+
+    if (this.level.playableHero === 'rakhsh') {
+      if (b.stalkPhase) {
+        b.stalkTimer = Math.max(0, (b.stalkTimer ?? 0) - dt);
+        b.vx = 0;
+        if (Math.random() < dt * 10) {
+          this.spawnParticles(575 + (Math.random() - 0.5) * 40, GROUND_Y - 14, 1, '#facc15', 20, -25, 2);
+        }
+        if ((b.stalkTimer ?? 0) <= 0) {
+          b.stalkPhase = false;
+          b.state = 'windup';
+          b.attackPattern = 0;
+          b.stateTimer = 0.50;
+          b.facing = -1;
+          b.x = 575;
+          b.y = GROUND_Y - b.h;
+          this.showBanner('SHIR-E JIYAN STALKS OUT OF THE REEDS!');
+          soundEngine.playBossTelegraph();
+        }
+        return;
+      }
+      if ((b.vanishCount ?? 0) === 0 && b.hp <= b.maxHp * 0.68 && (b.state === 'idle' || b.state === 'recovery')) {
+        b.vanishCount = 1;
+        b.stalkPhase = true;
+        b.stalkTimer = 1.15;
+        b.vx = 0;
+        this.spawnParticles(b.x + b.w / 2, GROUND_Y - 12, 16, '#4d7c3a', 120, 90, 2);
+        return;
+      }
+      if ((b.vanishCount ?? 0) === 1 && b.hp <= b.maxHp * 0.34 && b.state === 'idle') {
+        b.vanishCount = 2;
+        b.stalkPhase = true;
+        b.stalkTimer = 1.15;
+        b.vx = 0;
+        this.spawnParticles(b.x + b.w / 2, GROUND_Y - 12, 16, '#4d7c3a', 120, 90, 2);
+        return;
+      }
+    }
+
+    if (b.state === 'stunned') {
+      b.stateTimer -= dt;
+      b.vx *= 0.85;
+      if (b.stateTimer <= 0) {
+        b.state = 'idle';
+        b.stateTimer = Math.max(0.28, (enraged ? 0.38 : 0.50) / diffScale);
+      }
+      return;
+    }
+
+    const dx = p.x + p.w / 2 - (b.x + b.w / 2);
+    if (b.state === 'idle') {
+      if (this.level.playableHero !== 'rakhsh' || (b.backExposedTimer ?? 0) <= 0) {
+        b.facing = dx >= 0 ? 1 : -1;
+      }
+      b.stateTimer -= dt;
+      const stalkSpeed = (enraged ? 82 : 68) * Math.min(1.4, diffScale);
+      if (Math.abs(dx) > 105) b.vx = Math.sign(dx) * stalkSpeed;
+      else if (Math.abs(dx) < 52) b.vx = -Math.sign(dx) * 48;
+      else b.vx = 0;
+
+      if (b.stateTimer <= 0) {
+        b.state = 'windup';
+        b.attackPattern = (b.attackPattern + 1) % 3;
+        b.stateTimer = Math.max(0.28, (enraged ? 0.36 : 0.44) / Math.min(1.35, diffScale));
+        b.vx = 0;
+        b.targetX = p.x + p.w / 2;
+        b.targetY = p.y + p.h;
+        soundEngine.playBossTelegraph();
+
+        const arenaMid = this.level.bossArenaX + 240;
+        if (b.id === 'div_e_sarab' && (b.attackPattern === 1 || b.attackPattern === 2) && p.mythicActiveTimer <= 0) {
+          b.cloneX = b.x > arenaMid ? this.level.bossArenaX + 90 : this.level.bossArenaX + 390;
+          b.veiled = true;
+        } else if ((b.id === 'azhdaha' || b.id === 'jadugar') && b.attackPattern === 2 && p.mythicActiveTimer <= 0) {
+          b.veiled = true;
+        } else if (b.id === 'div_e_sepid' && b.attackPattern === 2 && p.mythicActiveTimer <= 0) {
+          b.veiled = true;
+        }
+      }
+    } else if (b.state === 'windup') {
+      b.stateTimer -= dt;
+      if (b.stateTimer <= 0) {
+        b.state = 'active';
+        this.executeBossAttack();
+      }
+    } else if (b.state === 'active') {
+      b.stateTimer -= dt;
+      if (
+        (p.dodgeTimer ?? 0) <= 0 &&
+        this.overlaps(p.x, p.y, p.w, p.h, b.x + 4, b.y + 4, b.w - 8, b.h - 4)
+      ) {
+        const heavyDmg = (enraged && this.khanDepth >= 2) || this.khanDepth >= 5 ? 2 : 1;
+        this.damagePlayer(heavyDmg, b.facing * 165);
+      }
+      if (
+        this.level.playableHero === 'rakhsh' &&
+        b.x <= SLEEPING_ROSTAM_X + 38
+      ) {
+        this.slumberHp = Math.max(0, this.slumberHp - 1);
+        this.slumberFlashTimer = 0.85;
+        b.x = 340;
+        b.vx = 135;
+        b.vy = -175;
+        b.state = 'recovery';
+        b.stateTimer = 0.72;
+        b.backExposedTimer = 1.1;
+        this.addTrauma(0.5);
+        soundEngine.playPlayerHurt();
+        this.spawnParticles(SLEEPING_ROSTAM_X, GROUND_Y - 16, 18, '#ef4444', 110, 95, 2);
+        this.spawnBark(
+          SLEEPING_ROSTAM_X,
+          GROUND_Y - 46,
+          KHAN1_COMBAT_BARKS.bedWarn.text,
+          KHAN1_COMBAT_BARKS.bedWarn.persianText,
+          false
+        );
+        this.showBanner('PROTECT SLEEPING ROSTAM! INTERCEPT WITH [J] FORE-HOOVES!');
+        if (this.slumberHp <= 0) {
+          this.outcome = 'defeat';
+          this.outcomeDelayTimer = 0.5;
+          soundEngine.playFanfare(false);
+        }
+        return;
+      }
+      if (b.stateTimer <= 0) {
+        b.state = 'recovery';
+        b.stateTimer = Math.max(0.24, (enraged ? 0.38 : 0.52) / diffScale);
+        b.vx = 0;
+        if (this.level.playableHero === 'rakhsh') {
+          b.backExposedTimer = 1.25;
+        }
+      }
+    } else if (b.state === 'recovery') {
+      b.stateTimer -= dt;
+      if (b.stateTimer <= 0) {
+        b.state = 'idle';
+        b.stateTimer = Math.max(0.24, (enraged ? 0.40 : 0.56) / diffScale);
+      }
+    }
+
+    b.x += b.vx * dt;
+    b.y += b.vy * dt;
+    b.vy += GRAVITY * dt;
+    if (b.y + b.h >= GROUND_Y) {
+      b.y = GROUND_Y - b.h;
+      b.vy = 0;
+    }
+    b.x = Math.max(this.level.bossArenaX + 16, Math.min(this.level.levelWidth - b.w - 20, b.x));
+  }
+
+  private executeBossAttack(): void {
+    const b = this.boss;
+    const pat = b.attackPattern;
+    const diffScale = 1 + this.khanDepth * 0.10;
+    const enraged = b.hp <= b.maxHp * 0.55;
+    const arenaMid = this.level.bossArenaX + 240;
+
+    if (b.id === 'div_e_sepid' && enraged && b.phase !== 2) {
+      b.phase = 2;
+      this.showBanner('DIV-E SEPID IS MAIMED — DESPERATE GRAPPLE FURY!');
+      this.addTrauma(0.6);
+    }
+
+    // Bespoke AI per Shahnameh Boss
+    switch (b.id) {
+      case 'shir_e_jiyan': {
+        if (this.level.playableHero === 'rakhsh') {
+          if (pat === 0) {
+            // Predator stalks past Rakhsh aiming toward Sleeping Rostam's reed bed
+            b.facing = -1;
+            b.stateTimer = 0.52;
+            b.vx = -(enraged ? 270 : 235);
+            b.vy = -210;
+          } else if (pat === 1) {
+            b.stateTimer = 0.44;
+            b.vx = b.facing * (enraged ? 285 : 245);
+            b.vy = -170;
+          } else {
+            b.stateTimer = 0.40;
+            b.vx = b.facing * 160;
+            [-1, 1].forEach((dir) => {
+              this.spawnProjectile({
+                fromPlayer: false,
+                kind: 'shockwave',
+                x: b.x + b.w / 2 + dir * 20,
+                y: GROUND_Y - 8,
+                vx: dir * 185,
+                vy: 0,
+                r: 7,
+                damage: 1,
+                maxLife: 1.5,
+                color: this.level.palette.accent,
+              });
+            });
+          }
+          break;
+        }
+        if (pat === 0) {
+          b.stateTimer = 0.46;
+          b.vx = b.facing * (enraged ? 285 : 245);
+          b.vy = enraged ? -225 : -198;
+        } else if (pat === 1) {
+          b.stateTimer = 0.36;
+          [-1, 1].forEach((dir) => {
+            this.spawnProjectile({
+              fromPlayer: false, kind: 'shockwave',
+              x: b.x + b.w / 2 + dir * 20, y: GROUND_Y - 8,
+              vx: dir * 185, vy: 0, r: 7, damage: 1, maxLife: 1.5, color: this.level.palette.accent,
+            });
+          });
+        } else {
+          b.stateTimer = 0.48;
+          b.vx = b.facing * 190;
+          b.vy = -255;
+          this.addTrauma(0.28);
+        }
+        break;
+      }
+
+      case 'div_e_sarab': {
+        if (pat === 0) {
+          b.stateTimer = 0.42;
+          b.vx = b.facing * (enraged ? 280 : 250);
+        } else if (pat === 1) {
+          b.stateTimer = 0.35;
+          this.spawnProjectile({
+            fromPlayer: false, kind: 'sun_orb',
+            x: b.x + (b.facing === 1 ? b.w : 0), y: b.y + b.h * 0.45,
+            vx: b.facing * 215, vy: -14, r: 6, damage: 1, maxLife: 2.3, color: this.level.palette.hazard,
+          });
+          if (b.cloneX !== null) {
+            this.spawnProjectile({
+              fromPlayer: false, kind: 'sun_orb',
+              x: b.cloneX, y: b.y + 20,
+              vx: (this.player.x > b.cloneX ? 1 : -1) * 195, vy: -20, r: 5, damage: 1, maxLife: 1.9, color: '#25b0c4',
+            });
+          }
+        } else {
+          b.stateTimer = 0.36;
+          // Mirage swap with clone
+          if (b.cloneX !== null) {
+            const oldX = b.x;
+            b.x = b.cloneX;
+            b.cloneX = oldX;
+          }
+          this.player.desertHeat = Math.min(100, this.player.desertHeat + 18);
+          [-1, 1].forEach((dir) => {
+            this.spawnProjectile({
+              fromPlayer: false, kind: 'shockwave',
+              x: b.x + b.w / 2 + dir * 20, y: GROUND_Y - 8,
+              vx: dir * 190, vy: 0, r: 7, damage: 1, maxLife: 1.4, color: '#25b0c4',
+            });
+          });
+        }
+        break;
+      }
+
+      case 'azhdaha': {
+        if (pat === 0) {
+          b.stateTimer = 0.45;
+          b.vx = b.facing * (enraged ? 270 : 235);
+        } else if (pat === 1) {
+          b.stateTimer = 0.38;
+          // 3-orb sweeping dragon breath
+          [-14, -65, -115].forEach((vyVal, idx) => {
+            if (!enraged && idx === 2) return;
+            this.spawnProjectile({
+              fromPlayer: false, kind: 'dragon_flame',
+              x: b.x + (b.facing === 1 ? b.w : 0), y: b.y + b.h * 0.4,
+              vx: b.facing * (215 - idx * 20), vy: vyVal, r: 6, damage: 1, maxLife: 2.2, color: this.level.palette.hazard,
+            });
+          });
+        } else {
+          b.stateTimer = 0.36;
+          b.x = b.x > arenaMid ? this.level.bossArenaX + 80 : this.level.bossArenaX + 390;
+          b.vanishCount = (b.vanishCount ?? 0) + 1;
+          this.spawnParticles(b.x + b.w / 2, b.y + b.h / 2, 18, '#f4b942', 110, 60, 3);
+          [-1, 1].forEach((dir) => {
+            this.spawnProjectile({
+              fromPlayer: false, kind: 'shockwave',
+              x: b.x + b.w / 2 + dir * 20, y: GROUND_Y - 8,
+              vx: dir * 195, vy: 0, r: 7, damage: 1, maxLife: 1.4, color: this.level.palette.accent,
+            });
+          });
+        }
+        break;
+      }
+
+      case 'jadugar': {
+        if (pat === 0) {
+          b.stateTimer = 0.4;
+          b.vx = b.facing * (b.veiled ? 210 : 265);
+        } else if (pat === 1) {
+          b.stateTimer = 0.35;
+          [-24, -105].forEach((vyVal, idx) => {
+            if (!enraged && idx === 1) return;
+            this.spawnProjectile({
+              fromPlayer: false, kind: 'hex_goblet',
+              x: b.x + (b.facing === 1 ? b.w : 0), y: b.y + 16,
+              vx: b.facing * 205, vy: vyVal, r: 6, damage: 1, maxLife: 2.2, color: '#d84a6b',
+            });
+          });
+        } else {
+          b.stateTimer = 0.36;
+          b.x = b.x > arenaMid ? this.level.bossArenaX + 80 : this.level.bossArenaX + 380;
+          this.spawnParticles(b.x + b.w / 2, b.y + b.h / 2, 18, '#d84a6b', 110, 60, 3);
+          if (enraged && !b.addSpawned) {
+            b.addSpawned = true;
+            this.enemies.push({
+              id: 99, archetype: 'prowler', name: 'Banquet Illusion', elite: false,
+              x: this.level.bossArenaX + 240, y: GROUND_Y - 28, vx: 0, vy: 0, w: 20, h: 30,
+              facing: -1, hp: 28, maxHp: 28, burnTimer: 0, state: 'patrol', stateTimer: 0.4,
+              hitFlashTimer: 0, shieldBroken: false, barked: true, koAngle: 0, spawnX: this.level.bossArenaX + 240,
+            });
+          }
+          [-1, 1].forEach((dir) => {
+            this.spawnProjectile({
+              fromPlayer: false, kind: 'shockwave',
+              x: b.x + b.w / 2 + dir * 20, y: GROUND_Y - 8,
+              vx: dir * 185, vy: 0, r: 7, damage: 1, maxLife: 1.4, color: '#d84a6b',
+            });
+          });
+        }
+        break;
+      }
+
+      case 'olad': {
+        if (pat === 0) {
+          b.stateTimer = 0.45;
+          b.vx = b.facing * (enraged ? 295 : 265);
+          b.vy = -210;
+        } else if (pat === 1) {
+          b.stateTimer = 0.35;
+          [-18, -95].forEach((vyVal) => {
+            this.spawnProjectile({
+              fromPlayer: false, kind: 'sun_orb',
+              x: b.x + (b.facing === 1 ? b.w : 0), y: b.y + 18,
+              vx: b.facing * 225 * Math.min(1.3, diffScale), vy: vyVal, r: 5, damage: 1, maxLife: 2.0, color: '#f59e0b',
+            });
+          });
+        } else {
+          b.stateTimer = 0.36;
+          if (enraged && !b.addSpawned) {
+            b.addSpawned = true;
+            this.enemies.push({
+              id: 98, archetype: 'lancer', name: 'Olad Outrider', elite: false,
+              x: this.level.bossArenaX + 60, y: GROUND_Y - 28, vx: 0, vy: 0, w: 20, h: 30,
+              facing: 1, hp: 34, maxHp: 34, burnTimer: 0, state: 'patrol', stateTimer: 0.4,
+              hitFlashTimer: 0, shieldBroken: false, barked: true, koAngle: 0, spawnX: this.level.bossArenaX + 60,
+            });
+          }
+          [-1, 1].forEach((dir) => {
+            this.spawnProjectile({
+              fromPlayer: false, kind: 'shockwave',
+              x: b.x + b.w / 2 + dir * 20, y: GROUND_Y - 8,
+              vx: dir * 200, vy: 0, r: 7, damage: 1, maxLife: 1.4, color: '#f59e0b',
+            });
+          });
+        }
+        break;
+      }
+
+      case 'arzhang': {
+        if (pat === 0) {
+          b.stateTimer = 0.48;
+          b.vx = b.facing * (enraged ? 285 : 245);
+        } else if (pat === 1) {
+          b.stateTimer = 0.36;
+          this.spawnProjectile({
+            fromPlayer: false, kind: 'millstone',
+            x: b.x + (b.facing === 1 ? b.w : 0), y: b.y + 18,
+            vx: b.facing * 215, vy: -120, r: 10, damage: 1, maxLife: 2.4, color: '#f6ad55',
+          });
+        } else {
+          b.stateTimer = 0.4;
+          b.vy = -220;
+          this.addTrauma(0.42);
+          [-1, 1].forEach((dir) => {
+            this.spawnProjectile({
+              fromPlayer: false, kind: 'shockwave',
+              x: b.x + b.w / 2 + dir * 20, y: GROUND_Y - 8,
+              vx: dir * 210, vy: 0, r: 8, damage: 1, maxLife: 1.5, color: '#f6ad55',
+            });
+          });
+        }
+        break;
+      }
+
+      case 'div_e_sepid': {
+        if (pat === 0) {
+          b.stateTimer = b.phase === 2 ? 0.52 : 0.44;
+          b.vx = b.facing * (b.phase === 2 ? 315 : 255);
+          b.vy = b.phase === 2 ? -230 : -198;
+        } else if (pat === 1) {
+          b.stateTimer = 0.38;
+          const count = b.phase === 2 ? 2 : 1;
+          for (let m = 0; m < count; m++) {
+            this.spawnProjectile({
+              fromPlayer: false, kind: 'millstone',
+              x: b.x + (b.facing === 1 ? b.w : 0), y: b.y + 20,
+              vx: b.facing * (220 - m * 35), vy: -110 - m * 65, r: 10, damage: 1, maxLife: 2.5, color: this.level.palette.hazard,
+            });
+          }
+        } else {
+          b.stateTimer = 0.4;
+          this.addTrauma(0.45);
+          [-1, 1].forEach((dir) => {
+            this.spawnProjectile({
+              fromPlayer: false, kind: 'shockwave',
+              x: b.x + b.w / 2 + dir * 22, y: GROUND_Y - 8,
+              vx: dir * (b.phase === 2 ? 235 : 195), vy: 0, r: 8, damage: 1, maxLife: 1.6, color: '#f59e0b',
+            });
+          });
+        }
+        break;
+      }
+    }
+  }
+
+  private updateProjectiles(dt: number): void {
+    const p = this.player;
+    const b = this.boss;
+
+    for (const proj of this.projectiles) {
+      if (!proj.active) continue;
+      proj.life += dt;
+      if (proj.life >= proj.maxLife) {
+        proj.active = false;
+        continue;
+      }
+
+      if (proj.kind === 'millstone' && !proj.reflected) {
+        proj.vy += 180 * dt;
+        if (proj.y + proj.r >= GROUND_Y) {
+          proj.y = GROUND_Y - proj.r;
+          proj.vy = -110;
+        }
+      }
+
+      proj.x += proj.vx * dt;
+      proj.y += proj.vy * dt;
+
+      if (proj.fromPlayer && proj.kind === 'rakhsh_summon') {
+        // Khan I signature: Rakhsh's stampede tramples the reed thickets that wall the path.
+        this.platforms = this.platforms.filter((plat) => {
+          if (plat.kind !== 'reeds') return true;
+          if (!this.overlaps(proj.x - proj.r, proj.y - proj.r, proj.r * 2, proj.r * 2, plat.x, plat.y, plat.w, plat.h)) return true;
+          this.spawnParticles(plat.x + plat.w / 2, plat.y + plat.h * 0.6, 20, '#4d7c3a', 130, 90, 3);
+          this.addTrauma(0.2);
+          return false;
+        });
+      }
+
+      if (proj.fromPlayer) {
+        if (proj.kind === 'arrow' && this.level.mechanicId === 'oasis_spring' && this.khan2Phase === 'oasis_hunt') {
+          for (const onager of this.onagers) {
+            if (onager.state === 'snared') continue;
+            if (this.overlaps(proj.x - proj.r - 4, proj.y - proj.r - 6, proj.r * 2 + 8, proj.r * 2 + 12, onager.x, onager.y - 6, onager.w, onager.h + 8)) {
+              onager.state = 'snared';
+              onager.vx = 0;
+              proj.active = false;
+              this.onagerHunted = true;
+              this.score += 250;
+              this.bestScore = Math.max(this.bestScore, this.score);
+              this.khan2Phase = 'oasis_oath';
+              this.khan2Timer = 3.6;
+              this.player.x = 1860;
+              this.player.facing = 1;
+              this.addTrauma(0.22);
+              soundEngine.playFanfare(true);
+              this.spawnParticles(onager.x + onager.w / 2, onager.y + onager.h * 0.4, 24, '#fde047', 130, 80, 2);
+              this.dialogueQueue = [];
+              this.activeDialogue = null;
+              this.queueDialogue([KHAN2_DIALOGUES.oath]);
+              this.showBanner('ONAGER HUNTED! THE OATH TO RAKHSH');
+              break;
+            }
+          }
+        }
+        if (proj.kind === 'kamand_rope' && this.level.mechanicId === 'zabol_hunt') {
+          for (const onager of this.onagers) {
+            if (onager.state === 'snared') continue;
+            if (
+              this.overlaps(
+                proj.x - proj.r - 4,
+                proj.y - proj.r - 6,
+                proj.r * 2 + 8,
+                proj.r * 2 + 12,
+                onager.x,
+                onager.y - 6,
+                onager.w,
+                onager.h + 8
+              )
+            ) {
+              onager.state = 'snared';
+              onager.snareTimer = 1.4;
+              onager.vx = 0;
+              onager.facing = p.x < onager.x ? 1 : -1;
+              proj.active = false;
+              this.onagerHunted = true;
+              this.score += 200;
+              this.bestScore = Math.max(this.bestScore, this.score);
+              this.addTrauma(0.25);
+              soundEngine.playFanfare(true);
+              this.spawnParticles(onager.x + onager.w / 2, onager.y + onager.h * 0.4, 20, '#facc15', 130, 80, 2);
+              this.showBanner('ONAGER SNARED! RIDE TO REEDBED CAMP →');
+              this.dialogueQueue = [];
+              this.activeDialogue = null;
+              this.queueDialogue([PROLOGUE_DIALOGUES.onagerSnared]);
+              break;
+            }
+          }
+        }
+        for (const e of this.enemies) {
+          if (e.state === 'ko') continue;
+          if (this.overlaps(proj.x - proj.r, proj.y - proj.r, proj.r * 2, proj.r * 2, e.x, e.y, e.w, e.h)) {
+            e.shieldBroken = true;
+            e.state = 'stunned';
+            e.stateTimer = 1.8;
+            this.damageEnemy(e, proj.damage, Math.sign(proj.vx || 1) * 140);
+            if (proj.kind !== 'rakhsh_summon') proj.active = false;
+          }
+        }
+        if (
+          this.bossArenaLocked &&
+          b.state !== 'ko' &&
+          this.overlaps(proj.x - proj.r, proj.y - proj.r, proj.r * 2, proj.r * 2, b.x, b.y, b.w, b.h)
+        ) {
+          b.veiled = false;
+          if (proj.kind === 'kamand_rope' || proj.kind === 'rakhsh_summon' || proj.reflected) {
+            b.state = 'stunned';
+            b.stateTimer = 2.1;
+          }
+          if (b.id === 'olad' && proj.kind === 'kamand_rope' && b.hp <= b.maxHp * 0.35) {
+            this.showBanner('OLAD BOUND IN THE 60-COIL KAMAND!');
+            this.score += 250;
+            this.damageBoss(b.hp);
+          } else {
+            this.damageBoss(proj.damage);
+          }
+          if (proj.kind !== 'rakhsh_summon') proj.active = false;
+        }
+      } else {
+        if (this.overlaps(proj.x - proj.r, proj.y - proj.r, proj.r * 2, proj.r * 2, p.x + 2, p.y + 2, p.w - 4, p.h - 4)) {
+          if (proj.kind === 'dragon_flame' && this.level.mechanicId === 'babr_flame_ward' && p.mythicActiveTimer > 0) {
+            proj.active = false;
+            this.spawnParticles(proj.x, proj.y, 10, '#f4b942', 90, 60, 2);
+            continue;
+          }
+          proj.active = false;
+          this.damagePlayer(proj.damage, Math.sign(proj.vx || 1) * 115);
+        }
+      }
+    }
+  }
+
+  public damageEnemy(e: EnemyEntity, amount: number, knockbackVx: number, silentDot: boolean = false): void {
+    e.hp -= amount;
+    if (!silentDot) {
+      e.hitFlashTimer = 0.06;
+      e.vx = knockbackVx;
+      this.hitstopTimer = 0.032;
+      this.addTrauma(0.24);
+      soundEngine.playHeavyHit();
+      this.spawnParticles(e.x + e.w / 2, e.y + e.h / 2, 14, '#b91c1c', 115, 160, 2);
+    }
+
+    if (e.hp <= 0) {
+      e.hp = 0;
+      e.state = 'ko';
+      e.stateTimer = 0.38;
+      e.vy = -170;
+      this.kills += 1;
+      this.score += e.elite ? 220 : 100;
+      this.bestScore = Math.max(this.bestScore, this.score);
+
+      // Vial of Demon Blood relic: every 3rd kill restores +1 HP & +20 Spirit
+      if (this.hasRelic('blood_of_div') && this.kills % 3 === 0) {
+        this.player.hp = Math.min(this.player.maxHp, this.player.hp + 1);
+        this.player.spirit = Math.min(this.player.maxSpirit, this.player.spirit + 20);
+      }
+
+      if (this.kills % 2 === 1) {
+        const line = ROSTAM_BARKS.kill[this.kills % ROSTAM_BARKS.kill.length];
+        this.spawnBark(this.player.x + this.player.w / 2, this.player.y - 12, line.text, line.persianText, true);
+      }
+      this.spawnParticles(e.x + e.w / 2, e.y + e.h / 2, 22, this.level.palette.cloudGold, 140, 180, 3);
+    }
+  }
+
+  public damageBoss(amount: number, silentDot: boolean = false): void {
+    const b = this.boss;
+    if (b.state === 'ko') return;
+    b.hp = Math.max(0, b.hp - amount);
+    if (!silentDot) {
+      b.hitFlashTimer = 0.06;
+      b.hitReactTimer = 0.34;
+      this.hitstopTimer = 0.055;
+      this.addTrauma(0.38);
+      soundEngine.playHeavyHit();
+      this.spawnParticles(b.x + b.w / 2, b.y + b.h / 2, 18, '#b91c1c', 135, 150, 3);
+    }
+
+    if (b.hp <= 0) {
+      b.state = 'ko';
+      b.stateTimer = 0.65;
+      b.hitReactTimer = 0;
+      this.hitstopTimer = 0.08;
+      this.addTrauma(0.8);
+      this.kills += 1;
+      this.score += 500 + Math.max(0, Math.round(120 - this.stageTime) * 5);
+      this.bestScore = Math.max(this.bestScore, this.score);
+      if (this.khanIndex + 1 > this.highestReachedStage && this.khanIndex + 1 < LEVELS.length) {
+        this.highestReachedStage = this.khanIndex + 1;
+      }
+      for (const e of this.enemies) {
+        if (e.state !== 'ko') {
+          e.state = 'ko';
+          e.stateTimer = 0.35;
+          e.vy = -120;
+        }
+      }
+      this.outcome = this.khanIndex === LEVELS.length - 1 ? 'campaign_victory' : 'stage_clear';
+      if (this.level.playableHero === 'rakhsh') {
+        this.outcomeDelayTimer = 6.6;
+        this.dawnCutscenePhase = 'reproach';
+        this.dawnCutsceneTimer = 6.6;
+        this.player.attackPhase = 'none';
+        this.player.attackTimer = 0;
+        this.player.bitePhase = 'none';
+        this.player.biteTimer = 0;
+        this.player.dodgeTimer = 0;
+        this.player.mythicCastTimer = 0;
+        this.player.vx = 0;
+        this.player.vy = 0;
+        this.player.x = 228;
+        this.player.y = GROUND_Y - this.player.h;
+        this.player.grounded = true;
+        this.player.facing = -1;
+        for (const proj of this.projectiles) proj.active = false;
+        this.floatingBarks = [];
+        this.dialogueQueue = [];
+        this.activeDialogue = null;
+        this.queueDialogue([KHAN1_DAWN_DIALOGUES[0]]);
+        this.showBanner('DAWN BREAKS — ROSTAM AWAKENS');
+      } else {
+        this.outcomeDelayTimer = 0.65;
+        this.dialogueQueue = [];
+        this.activeDialogue = null;
+        this.queueDialogue(BOSS_VICTORY_DIALOGUES[b.id]);
+      }
+      soundEngine.playFanfare(true);
+      this.spawnParticles(b.x + b.w / 2, b.y + b.h / 2, 36, '#eab64d', 180, 140, 3);
+    }
+  }
+
+  public damagePlayer(amount: number, knockbackVx: number): void {
+    const p = this.player;
+    if (p.invulnTimer > 0 || this.outcome !== 'none') return;
+    p.hp = Math.max(0, p.hp - amount);
+    if (p.hp <= 0 && !p.usedRevive && this.hasRelic('tears_of_rudabeh')) {
+      p.hp = 1;
+      p.usedRevive = true;
+      p.invulnTimer = 1.8;
+      this.showBanner('BLESSING OF RUDABEH — SPARED FROM DEATH!');
+      this.spawnParticles(p.x + p.w / 2, p.y + p.h / 2, 26, '#fb7185', 140, 80, 3);
+      this.spawnBark(p.x + p.w / 2, p.y - 14, 'Rudabeh’s prayer shields me!', 'دعای رودابه نگاهبانم شد!', true);
+      return;
+    }
+    this.damageTaken += amount;
+    p.invulnTimer = this.hasRelic('sorush_whisper') ? 0.9 : 0.68;
+    p.hitFlashTimer = 0.08;
+    p.furyTimer = 3.2;
+    p.vx = knockbackVx;
+    p.vy = Math.min(p.vy, -155);
+    this.hitstopTimer = 0.045;
+    this.addTrauma(0.55);
+    soundEngine.playPlayerHurt();
+    this.spawnParticles(p.x + p.w / 2, p.y + p.h / 2, 18, '#b91c1c', 130, 160, 3);
+
+    // Mantle of Babr-e Bayan relic: golden retaliation shockwaves on hit
+    if (this.hasRelic('babr_scales')) {
+      [-1, 1].forEach((dir) => {
+        this.spawnProjectile({
+          fromPlayer: true,
+          kind: 'shockwave',
+          x: p.x + p.w / 2 + dir * 12,
+          y: p.y + 14,
+          vx: dir * 210,
+          vy: 0,
+          r: 12,
+          damage: 16,
+          maxLife: 0.45,
+          color: '#d4a243',
+        });
+      });
+    }
+
+    if (p.hp > 0) {
+      const line = ROSTAM_BARKS.hurt[p.hp % ROSTAM_BARKS.hurt.length];
+      this.spawnBark(p.x + p.w / 2, p.y - 12, line.text, line.persianText, true);
+    } else {
+      this.outcome = 'defeat';
+      this.outcomeDelayTimer = 0.5;
+      soundEngine.playFanfare(false);
+    }
+  }
+
+  private updateParticles(dt: number): void {
+    for (const pt of this.particles) {
+      if (!pt.active) continue;
+      pt.life += dt;
+      if (pt.life >= pt.maxLife) {
+        pt.active = false;
+        continue;
+      }
+      pt.x += pt.vx * dt;
+      pt.y += pt.vy * dt;
+      pt.vy += pt.gravity * dt;
+    }
+  }
+
+  private updateCamera(dt: number): void {
+    let targetCamX = this.player.x + this.player.w / 2 - VIRTUAL_WIDTH * 0.36;
+    if (this.bossArenaLocked) {
+      targetCamX = this.level.bossArenaX;
+    }
+    targetCamX = Math.max(0, Math.min(this.level.levelWidth - VIRTUAL_WIDTH, targetCamX));
+    const lerp = 1 - Math.exp(-8 * dt);
+    this.cameraX += (targetCamX - this.cameraX) * lerp;
+  }
+
+  private showBanner(text: string): void {
+    this.mechanicBanner = text;
+    this.mechanicBannerTimer = 2.6;
+  }
+
+  public overlaps(
+    ax: number,
+    ay: number,
+    aw: number,
+    ah: number,
+    bx: number,
+    by: number,
+    bw: number,
+    bh: number
+  ): boolean {
+    return ax < bx + bw && ax + aw > bx && ay < by + bh && ay + ah > by;
+  }
+
+  public getHudSnapshot(): HudSnapshot {
+    if (this.state === 'gameover' && this.frozenSnapshot) {
+      return { ...this.frozenSnapshot, state: this.state, highestReachedStage: this.highestReachedStage };
+    }
+    return {
+      state: this.state,
+      khanIndex: this.khanIndex,
+      khanNumber: this.level.khanNumber,
+      playableHero: this.level.playableHero,
+      noBoss: Boolean(this.level.noBoss),
+      khan2Phase: this.level.mechanicId === 'oasis_spring' ? this.khan2Phase : undefined,
+      thirstMode: this.level.mechanicId === 'oasis_spring',
+      slumberHp: this.slumberHp,
+      maxSlumberHp: this.maxSlumberHp,
+      dawnCutscene: this.dawnCutscenePhase !== 'none',
+      backExposed: (this.boss.backExposedTimer ?? 0) > 0,
+      prologuePhase: this.level.mechanicId === 'zabol_hunt' ? this.prologuePhase : undefined,
+      onagerHunted: this.onagerHunted,
+      fireLit: this.fireLit,
+      gateMounted: this.gateMounted,
+      highestReachedStage: this.highestReachedStage,
+      runSeed: this.runSeed,
+      hp: this.player.hp,
+      maxHp: this.player.maxHp,
+      ghostHp: this.playerGhostHp,
+      flasks: this.player.flasks,
+      maxFlasks: this.player.maxFlasks,
+      spirit: Math.round(this.player.spirit),
+      maxSpirit: this.player.maxSpirit,
+      desertHeat: Math.round(this.player.desertHeat),
+      score: Math.round(this.score),
+      bestScore: Math.round(this.bestScore),
+      kills: this.kills,
+      elapsedTime: Math.round(this.stageTime),
+      damageTaken: this.damageTaken,
+      relics: [...this.relics],
+      pendingRelicChoices: [...this.pendingRelicChoices],
+      activeDialogue: this.activeDialogue,
+      bossActive: this.bossArenaLocked,
+      bossName: this.boss.name,
+      bossTitle: this.boss.title,
+      bossHp: Math.max(0, Math.round(this.boss.hp)),
+      bossGhostHp: Math.max(0, Math.round(this.boss.ghostHp)),
+      bossMaxHp: this.boss.maxHp,
+      bossVeiled: this.boss.veiled,
+      ramActive: this.ram.active,
+      ramInSanctuary: this.isPlayerInRamSanctuary(),
+      outcome: this.outcome,
+      mechanicBanner: this.mechanicBanner,
+    };
+  }
+}

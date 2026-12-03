@@ -1,0 +1,474 @@
+import { useEffect, useRef, useState, useCallback } from 'react';
+import { GameEngine, VIRTUAL_HEIGHT, VIRTUAL_WIDTH } from './game/engine';
+import { renderGame } from './game/renderer';
+import { InputState, HudSnapshot, RelicId } from './game/types';
+import { soundEngine, MusicTrackId } from './game/audio';
+import { preloadAllGameAtlases } from './game/spriteAtlases';
+import { preloadGameAssets } from './game/assets';
+import { GameHud, UiLang } from './components/GameHud';
+
+function pickMusicTrack(snap: HudSnapshot): MusicTrackId {
+  if (snap.state === 'title' || snap.state === 'gameover') {
+    return 'menu';
+  }
+  switch (snap.khanNumber) {
+    case 0:
+      return 'interlude-dashti';
+    case 1:
+      return 'khan-1';
+    case 2:
+      return snap.khan2Phase && snap.khan2Phase !== 'march'
+        ? 'interlude-dashti'
+        : 'khan-2';
+    case 3:
+      return 'khan-3';
+    case 4:
+      return 'khan-4';
+    case 5:
+      return 'khan-5';
+    case 6:
+      return 'khan-6';
+    case 7:
+      return snap.bossActive ? 'khan-7-boss' : 'khan-7-preboss';
+    default:
+      return 'menu';
+  }
+}
+
+export default function App() {
+  const canvasRef = useRef<HTMLCanvasElement | null>(null);
+  const engineRef = useRef<GameEngine>(new GameEngine());
+
+  const [lang, setLang] = useState<UiLang>(() => {
+    if (typeof window !== 'undefined') {
+      const params = new URLSearchParams(window.location.search);
+      if (params.get('lang') === 'en') return 'en';
+    }
+    return 'fa';
+  });
+
+  const [muted, setMuted] = useState<boolean>(false);
+  const [hud, setHud] = useState<HudSnapshot>(() => engineRef.current.getHudSnapshot());
+
+  // Unified Input Hub
+  const keysHeldRef = useRef<Set<string>>(new Set());
+  const jumpJustPressedRef = useRef<boolean>(false);
+  const jumpJustReleasedRef = useRef<boolean>(false);
+  const attackJustPressedRef = useRef<boolean>(false);
+  const mythicJustPressedRef = useRef<boolean>(false);
+  const dodgeJustPressedRef = useRef<boolean>(false);
+  const flaskJustPressedRef = useRef<boolean>(false);
+  const pauseJustPressedRef = useRef<boolean>(false);
+
+  const syncDomState = useCallback((snap: HudSnapshot) => {
+    if (typeof document !== 'undefined') {
+      document.body.dataset.state = snap.state;
+      document.body.dataset.khan = String(snap.khanNumber);
+    }
+    setHud(snap);
+  }, []);
+
+  const handleStartRun = useCallback(() => {
+    const engine = engineRef.current;
+    if (document.activeElement instanceof HTMLElement) {
+      document.activeElement.blur();
+    }
+    keysHeldRef.current.clear();
+    soundEngine.startAmbient();
+    engine.startNewRun(0);
+    syncDomState(engine.getHudSnapshot());
+    canvasRef.current?.focus();
+  }, [syncDomState]);
+
+  const handleSelectRelic = useCallback(
+    (relicId: RelicId) => {
+      const engine = engineRef.current;
+      keysHeldRef.current.clear();
+      engine.selectRelic(relicId);
+      syncDomState(engine.getHudSnapshot());
+      canvasRef.current?.focus();
+    },
+    [syncDomState]
+  );
+
+  const handleDismissDialogue = useCallback(() => {
+    const engine = engineRef.current;
+    engine.dismissDialogue();
+    syncDomState(engine.getHudSnapshot());
+  }, [syncDomState]);
+
+  const handleResume = useCallback(() => {
+    const engine = engineRef.current;
+    if (engine.state === 'paused') {
+      engine.state = 'playing';
+      keysHeldRef.current.clear();
+      syncDomState(engine.getHudSnapshot());
+      canvasRef.current?.focus();
+    }
+  }, [syncDomState]);
+
+  const handlePauseToggle = useCallback(() => {
+    const engine = engineRef.current;
+    if (engine.pendingRelicChoices.length > 0) return;
+    if (engine.state === 'playing') {
+      engine.state = 'paused';
+      keysHeldRef.current.clear();
+      syncDomState(engine.getHudSnapshot());
+    } else if (engine.state === 'paused') {
+      engine.state = 'playing';
+      keysHeldRef.current.clear();
+      syncDomState(engine.getHudSnapshot());
+      canvasRef.current?.focus();
+    }
+  }, [syncDomState]);
+
+  const handleRestart = useCallback(() => {
+    const engine = engineRef.current;
+    keysHeldRef.current.clear();
+    engine.startNewRun(0);
+    syncDomState(engine.getHudSnapshot());
+    canvasRef.current?.focus();
+  }, [syncDomState]);
+
+  const handleReturnTitle = useCallback(() => {
+    const engine = engineRef.current;
+    keysHeldRef.current.clear();
+    engine.state = 'title';
+    engine.loadStage(0, false, false);
+    syncDomState(engine.getHudSnapshot());
+  }, [syncDomState]);
+
+  const handleToggleMute = useCallback(() => {
+    const nextMuted = soundEngine.toggleMute();
+    setMuted(nextMuted);
+  }, []);
+
+  const handleToggleLang = useCallback(() => {
+    setLang((prev) => (prev === 'fa' ? 'en' : 'fa'));
+  }, []);
+
+  const handleAutoPause = useCallback(() => {
+    const engine = engineRef.current;
+    keysHeldRef.current.clear();
+    if (engine.state === 'playing' && engine.pendingRelicChoices.length === 0) {
+      engine.state = 'paused';
+      syncDomState(engine.getHudSnapshot());
+    }
+  }, [syncDomState]);
+
+  const handleTouchControl = useCallback((action: 'left' | 'right' | 'jump' | 'attack' | 'mythic' | 'dodge' | 'flask', pressed: boolean) => {
+    if (pressed) soundEngine.unlockAudio();
+    if (action === 'left') {
+      if (pressed) keysHeldRef.current.add('ArrowLeft');
+      else keysHeldRef.current.delete('ArrowLeft');
+    } else if (action === 'right') {
+      if (pressed) keysHeldRef.current.add('ArrowRight');
+      else keysHeldRef.current.delete('ArrowRight');
+    } else if (action === 'jump') {
+      if (pressed) {
+        if (!keysHeldRef.current.has('Space')) jumpJustPressedRef.current = true;
+        keysHeldRef.current.add('Space');
+      } else {
+        keysHeldRef.current.delete('Space');
+        jumpJustReleasedRef.current = true;
+      }
+    } else if (action === 'attack' && pressed) {
+      attackJustPressedRef.current = true;
+    } else if (action === 'mythic' && pressed) {
+      mythicJustPressedRef.current = true;
+    } else if (action === 'dodge' && pressed) {
+      dodgeJustPressedRef.current = true;
+    } else if (action === 'flask' && pressed) {
+      flaskJustPressedRef.current = true;
+    }
+  }, []);
+
+  const handlersRef = useRef({
+    handleStartRun,
+    handleSelectRelic,
+    handleRestart,
+    handleToggleMute,
+    handleToggleLang,
+    lang,
+  });
+  useEffect(() => {
+    handlersRef.current = {
+      handleStartRun,
+      handleSelectRelic,
+      handleRestart,
+      handleToggleMute,
+      handleToggleLang,
+      lang,
+    };
+    if (typeof document !== 'undefined') {
+      document.documentElement.lang = lang;
+      document.title = lang === 'fa' ? 'هفت‌خوانِ رستم' : 'Haft Khan: The Seven Trials of Rostam';
+    }
+  }, [handleStartRun, handleSelectRelic, handleRestart, handleToggleMute, handleToggleLang, lang]);
+
+  useEffect(() => {
+    const unlock = () => soundEngine.unlockAudio();
+    const onVisibility = () => soundEngine.setTabHidden(document.hidden);
+    window.addEventListener('pointerdown', unlock, { once: true });
+    window.addEventListener('keydown', unlock, { once: true });
+    document.addEventListener('visibilitychange', onVisibility);
+    return () => {
+      window.removeEventListener('pointerdown', unlock);
+      window.removeEventListener('keydown', unlock);
+      document.removeEventListener('visibilitychange', onVisibility);
+      soundEngine.stopAmbient();
+    };
+  }, []);
+
+  useEffect(() => {
+    soundEngine.setMusicTrack(pickMusicTrack(hud));
+    soundEngine.setMusicDucked(hud.state === 'paused');
+    if (hud.state !== 'playing' || hud.pendingRelicChoices.length > 0) {
+      keysHeldRef.current.clear();
+    }
+  }, [hud.state, hud.khanNumber, hud.khan2Phase, hud.bossActive, hud.pendingRelicChoices.length]);
+
+  useEffect(() => {
+    preloadAllGameAtlases();
+    preloadGameAssets();
+    const engine = engineRef.current;
+    const params = new URLSearchParams(window.location.search);
+    const stgParam = parseInt(params.get('stage') || '0', 10);
+    const initialStage = !isNaN(stgParam) && stgParam >= 0 && stgParam <= 7 ? stgParam : 0;
+
+    if (params.get('autostart') === '1') {
+      engine.startNewRun(initialStage);
+      if (params.get('boss') === '1') {
+        engine.player.x = engine.level.bossArenaX + 44;
+      }
+      if (params.get('relics') === '1') {
+        engine.bossArenaLocked = true;
+        engine.damageBoss(999);
+        engine.hitstopTimer = 0;
+        engine.outcomeDelayTimer = 0;
+      }
+      syncDomState(engine.getHudSnapshot());
+    } else {
+      engine.loadStage(initialStage, false, false);
+      syncDomState(engine.getHudSnapshot());
+    }
+
+    const onKeyDown = (e: KeyboardEvent) => {
+      const code = e.code;
+
+      if (code === 'KeyM') {
+        handlersRef.current.handleToggleMute();
+        return;
+      }
+      if (code === 'KeyL') {
+        handlersRef.current.handleToggleLang();
+        return;
+      }
+      if (code === 'KeyR' && engine.state === 'playing' && engine.pendingRelicChoices.length === 0) {
+        handlersRef.current.handleRestart();
+        return;
+      }
+
+      // Keyboard selection (1, 2, 3) on Simorgh Relic Altar
+      if (engine.state === 'playing' && engine.pendingRelicChoices.length > 0) {
+        if (code === 'Digit1' && engine.pendingRelicChoices[0]) {
+          handlersRef.current.handleSelectRelic(engine.pendingRelicChoices[0].id);
+          return;
+        }
+        if (code === 'Digit2' && engine.pendingRelicChoices[1]) {
+          handlersRef.current.handleSelectRelic(engine.pendingRelicChoices[1].id);
+          return;
+        }
+        if (code === 'Digit3' && engine.pendingRelicChoices[2]) {
+          handlersRef.current.handleSelectRelic(engine.pendingRelicChoices[2].id);
+          return;
+        }
+        return;
+      }
+
+      if (engine.state === 'title' || engine.state === 'gameover') {
+        if (code === 'Enter' || code === 'Space') {
+          e.preventDefault();
+          handlersRef.current.handleStartRun();
+          return;
+        }
+      }
+
+      if (
+        code === 'Space' ||
+        code === 'ArrowUp' ||
+        code === 'ArrowDown' ||
+        code === 'ArrowLeft' ||
+        code === 'ArrowRight'
+      ) {
+        e.preventDefault();
+      }
+
+      const wasHeld = keysHeldRef.current.has(code);
+      keysHeldRef.current.add(code);
+
+      if (!wasHeld) {
+        if (code === 'Space' || code === 'KeyW' || code === 'ArrowUp') {
+          jumpJustPressedRef.current = true;
+        }
+        if (code === 'KeyJ' || code === 'KeyZ' || code === 'Enter') {
+          attackJustPressedRef.current = true;
+        }
+        if (code === 'KeyK' || code === 'KeyX') {
+          mythicJustPressedRef.current = true;
+        }
+        if (code === 'ShiftLeft' || code === 'ShiftRight' || code === 'KeyC') {
+          dodgeJustPressedRef.current = true;
+        }
+        if (code === 'KeyQ' || code === 'KeyE') {
+          flaskJustPressedRef.current = true;
+        }
+        if (code === 'Escape' || code === 'KeyP') {
+          pauseJustPressedRef.current = true;
+        }
+      }
+    };
+
+    const onKeyUp = (e: KeyboardEvent) => {
+      const code = e.code;
+      keysHeldRef.current.delete(code);
+      if (code === 'Space' || code === 'KeyW' || code === 'ArrowUp') {
+        jumpJustReleasedRef.current = true;
+      }
+    };
+
+    const clearHeldInputs = () => {
+      keysHeldRef.current.clear();
+    };
+
+    window.addEventListener('keydown', onKeyDown);
+    window.addEventListener('keyup', onKeyUp);
+    window.addEventListener('blur', clearHeldInputs);
+    document.addEventListener('visibilitychange', clearHeldInputs);
+
+    let animId = 0;
+    let lastTime = performance.now();
+    let lastHudSync = 0;
+    let prevState = engine.state;
+    let prevHp = engine.player.hp;
+    let prevFlasks = engine.player.flasks;
+    let prevBossHp = engine.boss.hp;
+    let prevDialogue = engine.activeDialogue;
+    let prevRelicsLen = engine.pendingRelicChoices.length;
+    let prevRamShelter = engine.isPlayerInRamSanctuary();
+
+    const tick = (now: number) => {
+      const rawDt = (now - lastTime) / 1000;
+      lastTime = now;
+
+      const held = keysHeldRef.current;
+      const input: InputState = {
+        left: held.has('ArrowLeft') || held.has('KeyA'),
+        right: held.has('ArrowRight') || held.has('KeyD'),
+        up: held.has('ArrowUp') || held.has('KeyW'),
+        down: held.has('ArrowDown') || held.has('KeyS'),
+        jumpHeld: held.has('Space') || held.has('KeyW') || held.has('ArrowUp'),
+        jumpJustPressed: jumpJustPressedRef.current,
+        jumpJustReleased: jumpJustReleasedRef.current,
+        attackJustPressed: attackJustPressedRef.current,
+        mythicJustPressed: mythicJustPressedRef.current,
+        dodgeJustPressed: dodgeJustPressedRef.current,
+        flaskJustPressed: flaskJustPressedRef.current,
+        pauseJustPressed: pauseJustPressedRef.current,
+      };
+
+      jumpJustPressedRef.current = false;
+      jumpJustReleasedRef.current = false;
+      attackJustPressedRef.current = false;
+      mythicJustPressedRef.current = false;
+      dodgeJustPressedRef.current = false;
+      flaskJustPressedRef.current = false;
+      pauseJustPressedRef.current = false;
+
+      engine.step(rawDt, input);
+
+      const canvas = canvasRef.current;
+      if (canvas) {
+        const ctx = canvas.getContext('2d');
+        if (ctx) {
+          renderGame(ctx, engine, handlersRef.current.lang);
+        }
+      }
+
+      const ramShelter = engine.isPlayerInRamSanctuary();
+      const stateChanged =
+        engine.state !== prevState ||
+        engine.player.hp !== prevHp ||
+        engine.player.flasks !== prevFlasks ||
+        engine.boss.hp !== prevBossHp ||
+        engine.activeDialogue !== prevDialogue ||
+        engine.pendingRelicChoices.length !== prevRelicsLen ||
+        ramShelter !== prevRamShelter;
+
+      if (stateChanged || now - lastHudSync > 100) {
+        prevState = engine.state;
+        prevHp = engine.player.hp;
+        prevFlasks = engine.player.flasks;
+        prevBossHp = engine.boss.hp;
+        prevDialogue = engine.activeDialogue;
+        prevRelicsLen = engine.pendingRelicChoices.length;
+        prevRamShelter = ramShelter;
+        lastHudSync = now;
+        syncDomState(engine.getHudSnapshot());
+      }
+
+      animId = requestAnimationFrame(tick);
+    };
+
+    animId = requestAnimationFrame(tick);
+
+    return () => {
+      cancelAnimationFrame(animId);
+      window.removeEventListener('keydown', onKeyDown);
+      window.removeEventListener('keyup', onKeyUp);
+      window.removeEventListener('blur', clearHeldInputs);
+      document.removeEventListener('visibilitychange', clearHeldInputs);
+    };
+  }, [syncDomState]);
+
+  return (
+    <div className="relative w-full h-[100dvh] bg-[#06070a] flex items-center justify-center overflow-hidden select-none touch-none">
+      <canvas
+        ref={canvasRef}
+        width={VIRTUAL_WIDTH}
+        height={VIRTUAL_HEIGHT}
+        tabIndex={0}
+        data-testid="game-canvas"
+        aria-label={lang === 'fa' ? 'میدان نبرد هفت‌خوان رستم' : 'Haft Khan: The Seven Trials of Rostam Game Playfield'}
+        onPointerDown={(e) => {
+          soundEngine.unlockAudio();
+          if (
+            e.pointerType === 'mouse' &&
+            engineRef.current.state === 'playing' &&
+            engineRef.current.pendingRelicChoices.length === 0
+          ) {
+            attackJustPressedRef.current = true;
+          }
+        }}
+        className="w-full h-full object-contain pixel-canvas focus:outline-none touch-none"
+      />
+
+      <GameHud
+        hud={hud}
+        muted={muted}
+        lang={lang}
+        onStartRun={handleStartRun}
+        onSelectRelic={handleSelectRelic}
+        onDismissDialogue={handleDismissDialogue}
+        onResume={handleResume}
+        onPauseToggle={handlePauseToggle}
+        onAutoPause={handleAutoPause}
+        onRestart={handleRestart}
+        onReturnTitle={handleReturnTitle}
+        onToggleMute={handleToggleMute}
+        onToggleLang={handleToggleLang}
+        onTouchControl={handleTouchControl}
+      />
+    </div>
+  );
+}
