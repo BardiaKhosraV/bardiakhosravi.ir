@@ -1,4 +1,5 @@
 import { OnagerEntity, PlayerEntity, ProjectileEntity, PrologueNpcEntity, RamGuardianEntity } from './types';
+import { markTrackedAssetSettled, registerTrackedAsset } from './assetProgress';
 
 export interface SpriteAtlasAssets {
   ready: boolean;
@@ -30,8 +31,10 @@ export function getSpriteAtlas(url: string, withFlashCanvas: boolean = false): S
 
   if (!loadStartedSet.has(url)) {
     loadStartedSet.add(url);
+    registerTrackedAsset(url);
     const img = new Image();
-    img.onload = () => {
+    img.decoding = 'async';
+    const commitLoaded = () => {
       let flashCanvas: HTMLCanvasElement | null = null;
       if (withFlashCanvas) {
         try {
@@ -51,6 +54,17 @@ export function getSpriteAtlas(url: string, withFlashCanvas: boolean = false): S
         }
       }
       atlasCache.set(url, { ready: true, image: img, flashCanvas });
+      markTrackedAssetSettled(url);
+    };
+    img.onload = () => {
+      if (typeof img.decode === 'function') {
+        img.decode().then(commitLoaded).catch(commitLoaded);
+      } else {
+        commitLoaded();
+      }
+    };
+    img.onerror = () => {
+      markTrackedAssetSettled(url);
     };
     img.src = resolvePublicAsset(url);
   }
@@ -59,17 +73,17 @@ export function getSpriteAtlas(url: string, withFlashCanvas: boolean = false): S
 }
 
 export function preloadAllGameAtlases(): void {
-  getSpriteAtlas('/assets/sprites/shir_e_jiyan_atlas.png', true);
-  getSpriteAtlas('/assets/sprites/ram_guardian_atlas.png', false);
-  getSpriteAtlas('/assets/sprites/rostam_atlas.png', true);
-  getSpriteAtlas('/assets/sprites/rostam_mounted_atlas.png', true);
-  getSpriteAtlas('/assets/sprites/rakhsh_atlas.png', true);
-  getSpriteAtlas('/assets/sprites/rostam_sleep_atlas.png', false);
-  getSpriteAtlas('/assets/sprites/rostam_thirst_atlas.png', true);
-  getSpriteAtlas('/assets/props/oasis_spring_atlas.png', false);
-  getSpriteAtlas('/assets/sprites/projectiles_atlas.png', false);
-  getSpriteAtlas('/assets/sprites/zabol_npcs_atlas.png', false);
-  getSpriteAtlas('/assets/sprites/onager_atlas.png', false);
+  getSpriteAtlas('/assets/sprites/shir_e_jiyan_atlas.webp', true);
+  getSpriteAtlas('/assets/sprites/ram_guardian_atlas.webp', false);
+  getSpriteAtlas('/assets/sprites/rostam_atlas.webp', true);
+  getSpriteAtlas('/assets/sprites/rostam_mounted_atlas.webp', true);
+  getSpriteAtlas('/assets/sprites/rakhsh_atlas.webp', true);
+  getSpriteAtlas('/assets/sprites/rostam_sleep_atlas.webp', false);
+  getSpriteAtlas('/assets/sprites/rostam_thirst_atlas.webp', true);
+  getSpriteAtlas('/assets/props/oasis_spring_atlas.webp', false);
+  getSpriteAtlas('/assets/sprites/projectiles_atlas.webp', false);
+  getSpriteAtlas('/assets/sprites/zabol_npcs_atlas.webp', false);
+  getSpriteAtlas('/assets/sprites/onager_atlas.webp', false);
 }
 
 // =============================================================================

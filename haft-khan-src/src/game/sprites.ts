@@ -153,7 +153,7 @@ export function drawDetailedRakhsh(
   facing: 1 | -1 = 1
 ): void {
   const rx = Math.round(x);
-  const atlas = getSpriteAtlas('/assets/sprites/rakhsh_atlas.png', true);
+  const atlas = getSpriteAtlas('/assets/sprites/rakhsh_atlas.webp', true);
   if (atlas.ready && atlas.image) {
     const cx = Math.round(x + 32);
     const bottomY = Math.round(y + 30);
@@ -315,7 +315,7 @@ export function drawDetailedRostam(
 
   const flash = p.hitFlashTimer > 0;
   if (mounted) {
-    const mountedAtlas = getSpriteAtlas('/assets/sprites/rostam_mounted_atlas.png', true);
+    const mountedAtlas = getSpriteAtlas('/assets/sprites/rostam_mounted_atlas.webp', true);
     if (mountedAtlas.ready && mountedAtlas.image) {
       const { row, col } = selectMountedRostamAnimFrame(p, t);
       const srcImg = flash && mountedAtlas.flashCanvas ? mountedAtlas.flashCanvas : mountedAtlas.image;
@@ -336,7 +336,7 @@ export function drawDetailedRostam(
     }
   }
 
-  const rostamAtlas = getSpriteAtlas('/assets/sprites/rostam_atlas.png', true);
+  const rostamAtlas = getSpriteAtlas('/assets/sprites/rostam_atlas.webp', true);
   if (rostamAtlas.ready && rostamAtlas.image) {
     const { row, col } = selectRostamAnimFrame(p, t);
     const srcImg = flash && rostamAtlas.flashCanvas ? rostamAtlas.flashCanvas : rostamAtlas.image;
@@ -1022,7 +1022,7 @@ export function drawDetailedRamGuardian(
   ctx.fillStyle = 'rgba(4, 5, 10, 0.55)';
   ctx.fillRect(cx - 18, bottomY - 1, 36, 3);
 
-  const atlas = getSpriteAtlas('/assets/sprites/ram_guardian_atlas.png', false);
+  const atlas = getSpriteAtlas('/assets/sprites/ram_guardian_atlas.webp', false);
   ctx.save();
   ctx.translate(cx, bottomY);
   ctx.scale(ram.facing, 1);
@@ -1115,7 +1115,7 @@ export function drawDetailedProjectile(
     ctx.restore();
   }
 
-  const atlas = getSpriteAtlas('/assets/sprites/projectiles_atlas.png', false);
+  const atlas = getSpriteAtlas('/assets/sprites/projectiles_atlas.webp', false);
   const cell = selectProjectileAtlasCell(proj.kind, t);
   if (atlas.ready && atlas.image && cell) {
     ctx.save();
@@ -1205,7 +1205,7 @@ export function drawPlayableRakhsh(
     ctx.restore();
   }
 
-  const atlas = getSpriteAtlas('/assets/sprites/rakhsh_atlas.png', true);
+  const atlas = getSpriteAtlas('/assets/sprites/rakhsh_atlas.webp', true);
   if (atlas.ready && atlas.image) {
     const flash = p.hitFlashTimer > 0;
     const srcImg = flash && atlas.flashCanvas ? atlas.flashCanvas : atlas.image;
@@ -1246,7 +1246,7 @@ export function drawSleepingRostam(
   ctx.fillStyle = 'rgba(4, 5, 10, 0.45)';
   ctx.fillRect(cx - (pose === 'sleep' || pose === 'stir' ? 38 : 16), bottomY - 1, pose === 'sleep' || pose === 'stir' ? 76 : 32, 3);
 
-  const atlas = getSpriteAtlas('/assets/sprites/rostam_sleep_atlas.png', false);
+  const atlas = getSpriteAtlas('/assets/sprites/rostam_sleep_atlas.webp', false);
   ctx.save();
   ctx.translate(cx, bottomY);
   ctx.scale(facing, 1);
@@ -1294,7 +1294,7 @@ export function drawDesertRostam(
     ctx.fillRect(cx - shW / 2, bottomY - 1, shW, 3);
   }
 
-  const atlas = getSpriteAtlas('/assets/sprites/rostam_thirst_atlas.png', true);
+  const atlas = getSpriteAtlas('/assets/sprites/rostam_thirst_atlas.webp', true);
   ctx.save();
   ctx.globalAlpha = 1;
   ctx.translate(cx, bottomY);
@@ -1360,7 +1360,7 @@ export function drawOasisProp(
     ctx.fillRect(px - 86, py - 120, 172, 120);
   }
 
-  const atlas = getSpriteAtlas('/assets/props/oasis_spring_atlas.png', false);
+  const atlas = getSpriteAtlas('/assets/props/oasis_spring_atlas.webp', false);
   if (atlas.ready && atlas.image) {
     ctx.save();
     ctx.imageSmoothingEnabled = false;
@@ -1408,7 +1408,7 @@ export function drawZabolNpc(
   ctx.fillStyle = 'rgba(4, 5, 10, 0.45)';
   ctx.fillRect(cx - 12, bottomY - 1, 24, 3);
 
-  const atlas = getSpriteAtlas('/assets/sprites/zabol_npcs_atlas.png', false);
+  const atlas = getSpriteAtlas('/assets/sprites/zabol_npcs_atlas.webp', false);
   ctx.save();
   ctx.translate(cx, bottomY);
   ctx.scale(npc.facing, 1);
@@ -1473,7 +1473,7 @@ export function drawPersianOnager(
   ctx.fillStyle = 'rgba(4, 5, 10, 0.45)';
   ctx.fillRect(cx - 18, bottomY - 1, 36, 3);
 
-  const atlas = getSpriteAtlas('/assets/sprites/onager_atlas.png', false);
+  const atlas = getSpriteAtlas('/assets/sprites/onager_atlas.webp', false);
   ctx.save();
   ctx.translate(cx, bottomY);
   ctx.scale(onager.facing, 1);

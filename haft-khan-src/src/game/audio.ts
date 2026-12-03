@@ -1,3 +1,4 @@
+import { loadSaveData, saveUserPrefs } from './storage';
 // Procedural Web Audio API SFX synthesizer + On-demand OST Music Manager with smooth crossfade
 export type MusicTrackId =
   | 'menu'
@@ -33,7 +34,7 @@ class SoundEngine {
   private ctx: AudioContext | null = null;
   private masterGain: GainNode | null = null;
   private noiseBuffer: AudioBuffer | null = null;
-  public muted: boolean = false;
+  public muted: boolean = loadSaveData().muted;
 
   // OST background music state
   private bgmMap = new Map<MusicTrackId, HTMLAudioElement>();
@@ -274,6 +275,7 @@ class SoundEngine {
         this.fadeInActiveTrack(350);
       }
     }
+    saveUserPrefs({ muted: this.muted });
     return this.muted;
   }
 

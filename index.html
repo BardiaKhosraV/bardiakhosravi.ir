@@ -146,15 +146,15 @@
         line-height: 1.6;
       }
 
-      /* Latest Articles section matching the dark ivory visual system */
-      #articles {
+      /* Selected Crafts section matching the dark ivory visual system */
+      #crafts, #articles {
         background-color: #000000;
         position: relative;
         padding: 5rem 1rem 7rem;
         overflow: hidden;
       }
       @media (min-width: 768px) {
-        #articles {
+        #crafts, #articles {
           padding: 7rem 1.5rem 8.5rem;
         }
       }
@@ -295,6 +295,11 @@
           gap: 1.25rem;
         }
       }
+      @media (min-width: 1024px) {
+        .bk-articles-grid {
+          grid-template-columns: repeat(3, minmax(0, 1fr));
+        }
+      }
       .bk-article-card {
         display: flex;
         flex-direction: column;
@@ -430,11 +435,11 @@
         .bk-archive-btn:hover { gap: 0.75rem; }
       }
 
-      #articles {
+      #crafts, #articles {
         padding-inline: max(0.85rem, env(safe-area-inset-left, 0px)) max(0.85rem, env(safe-area-inset-right, 0px));
       }
       @media (max-width: 480px) {
-        #articles { padding-top: 3.25rem; padding-bottom: 4.5rem; }
+        #crafts, #articles { padding-top: 3.25rem; padding-bottom: 4.5rem; }
         .bk-articles-shell { padding: 1.5rem 1rem; border-radius: 1.15rem; }
         .bk-article-card { padding: 1.15rem; }
         .bk-archive-btn { width: 100%; justify-content: space-between; padding: 0.45rem 0.5rem 0.45rem 1.1rem; }
@@ -466,8 +471,9 @@
         <h1>Bardia Khosravi</h1>
         <p>Designing and improving processes — from the physical production line to the digital product. Rooted in systems optimization, competitive debate, and human-centered problem solving.</p>
         <nav aria-label="Primary">
-          <a href="/articles/">Articles</a>
+          <a href="/crafts/">Crafts</a>
           <a href="/shahnameh/">Shahnameh</a>
+          <a href="/haft-khan/">Haft Khan</a>
           <a href="https://www.linkedin.com/in/bardiakhosravi" rel="me noopener noreferrer">LinkedIn</a>
         </nav>
       </header>
@@ -515,12 +521,13 @@
         </ul>
       </section>
       <section>
-        <h2>Latest articles</h2>
+        <h2>Selected crafts</h2>
         <ul>
           <li><a href="/articles/persian-couplets/">Fifty Timeless Persian Couplets</a> — a curated editorial guide to 50 widely quoted Persian couplets, with proverb-share data and commonly misread verses.</li>
           <li><a href="/shahnameh/">Shahnameh of Ferdowsi</a> — an interactive, illustrated web edition with story mode and a full-text reader.</li>
+          <li><a href="/haft-khan/">Haft Khan of Rostam</a> — a 2D pixel-art Shahnameh action platformer with original Persian OST.</li>
         </ul>
-        <p><a href="/articles/">View all articles</a></p>
+        <p><a href="/crafts/">View all crafts</a></p>
       </section>
       <section>
         <h2>Contact</h2>
@@ -528,28 +535,28 @@
       </section>
     </main></div>
 
-    <!-- Built directly into the page (populated synchronously from /articles-data.js) -->
-    <section id="articles" aria-label="Latest Articles">
+    <!-- Built directly into the page (populated synchronously from /crafts-data.js) -->
+    <section id="crafts" aria-label="Selected Crafts">
       <div class="bk-articles-shell">
         <div class="bk-articles-glow" aria-hidden="true"></div>
         <div class="bk-articles-header">
           <div>
-            <div class="bk-articles-kicker"><span class="bk-articles-dot"></span><span>LATEST ARTICLES · ARCHIVE</span></div>
-            <h2 class="bk-articles-title">Latest <span class="bk-articles-title-serif">Articles</span></h2>
-            <p class="bk-articles-sub">Essays, literary studies, and standalone web editions published on this site.</p>
+            <div class="bk-articles-kicker"><span class="bk-articles-dot"></span><span>SELECTED CRAFTS · ARCHIVE</span></div>
+            <h2 class="bk-articles-title">Selected <span class="bk-articles-title-serif">Crafts</span></h2>
+            <p class="bk-articles-sub">Essays, interactive web editions, and standalone games crafted on this site.</p>
           </div>
-          <a class="bk-archive-btn" href="/articles/">
-            <span>View All Articles</span>
+          <a class="bk-archive-btn" href="/crafts/">
+            <span>View All Crafts</span>
             <span class="bk-archive-btn-icon" aria-hidden="true">
               <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14"/><path d="m12 5 7 7-7 7"/></svg>
             </span>
           </a>
         </div>
-        <div class="bk-articles-grid" id="bk-articles-grid"><a class="bk-article-card" href="/articles/persian-couplets/"><div><div class="bk-card-top"><span class="bk-card-badge">01 / LITERATURE</span><span class="bk-card-cat">Persian Literature</span></div><h3 class="bk-card-title">Fifty Timeless Persian Couplets</h3><p class="bk-card-subtitle">From everyday proverbs to famous misreadings</p><p class="bk-card-desc">A curated editorial guide to 50 widely quoted Persian couplets by Saadi, Saeb, Hafez, Rumi, and Ferdowsi — featuring proverb-share data and commonly misread verses.</p></div><div class="bk-card-footer"><span class="bk-card-cta"><span>Read article</span><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 17 17 7"></path><path d="M7 7h10v10"></path></svg></span><span class="bk-card-meta">Editorial Guide · Persian</span></div></a><a class="bk-article-card" href="/shahnameh/"><div><div class="bk-card-top"><span class="bk-card-badge">02 / CLASSICS</span><span class="bk-card-cat">Classical Texts</span></div><h3 class="bk-card-title">Shahnameh of Ferdowsi</h3><p class="bk-card-subtitle">Story-by-story illustrated &amp; full-text web edition</p><p class="bk-card-desc">An interactive edition of Hakim Abolqasem Ferdowsi’s Shahnameh with Safavid miniature artwork, guided story mode, full-text reader, and reading progress tracking.</p></div><div class="bk-card-footer"><span class="bk-card-cta"><span>Read article</span><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 17 17 7"></path><path d="M7 7h10v10"></path></svg></span><span class="bk-card-meta">Illustrated Edition · Persian</span></div></a></div>
+        <div class="bk-articles-grid" id="bk-articles-grid"><a class="bk-article-card" href="/articles/persian-couplets/"><div><div class="bk-card-top"><span class="bk-card-badge">01 / LITERATURE</span><span class="bk-card-cat">Persian Literature</span></div><h3 class="bk-card-title">Fifty Timeless Persian Couplets</h3><p class="bk-card-subtitle">From everyday proverbs to famous misreadings</p><p class="bk-card-desc">A curated editorial guide to 50 widely quoted Persian couplets by Saadi, Saeb, Hafez, Rumi, and Ferdowsi — featuring proverb-share data and commonly misread verses.</p></div><div class="bk-card-footer"><span class="bk-card-cta"><span>Read essay</span><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 17 17 7"></path><path d="M7 7h10v10"></path></svg></span><span class="bk-card-meta">Editorial Guide · Persian</span></div></a><a class="bk-article-card" href="/shahnameh/"><div><div class="bk-card-top"><span class="bk-card-badge">02 / CLASSICS</span><span class="bk-card-cat">Classical Texts</span></div><h3 class="bk-card-title">Shahnameh of Ferdowsi</h3><p class="bk-card-subtitle">Story-by-story illustrated &amp; full-text web edition</p><p class="bk-card-desc">An interactive edition of Hakim Abolqasem Ferdowsi’s Shahnameh with Safavid miniature artwork, guided story mode, full-text reader, and reading progress tracking.</p></div><div class="bk-card-footer"><span class="bk-card-cta"><span>Explore edition</span><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 17 17 7"></path><path d="M7 7h10v10"></path></svg></span><span class="bk-card-meta">Illustrated Edition · Persian</span></div></a><a class="bk-article-card" href="/haft-khan/"><div><div class="bk-card-top"><span class="bk-card-badge">03 / GAME</span><span class="bk-card-cat">Interactive Games</span></div><h3 class="bk-card-title">Haft Khan of Rostam</h3><p class="bk-card-subtitle">The Seven Trials of Mazandaran — playable Shahnameh epic</p><p class="bk-card-desc">A 2D pixel-art action platformer chronicling Rostam and Rakhsh across all seven mythological labors, complete with original Persian OST, relics, and mobile landscape controls.</p></div><div class="bk-card-footer"><span class="bk-card-cta"><span>Play game</span><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 17 17 7"></path><path d="M7 7h10v10"></path></svg></span><span class="bk-card-meta">Pixel-Art Platformer · FA / EN</span></div></a></div>
       </div>
     </section>
 
-    <script src="/articles-data.js?v=2"></script>
-    <script src="/home-enhancements.js?v=2"></script>
+    <script src="/crafts-data.js?v=1"></script>
+    <script src="/home-enhancements.js?v=4"></script>
   </body>
 </html>

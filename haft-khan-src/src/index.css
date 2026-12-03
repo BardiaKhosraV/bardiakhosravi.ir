@@ -89,3 +89,28 @@
 .animate-rotate-phone {
   animation: hk-rotate-phone 2.4s ease-in-out infinite;
 }
+
+/* Keep visual touch buttons tiny while guaranteeing >= 44x44px hit targets */
+.touch-btn {
+  position: relative;
+  touch-action: none;
+  -webkit-tap-highlight-color: transparent;
+  user-select: none;
+}
+
+.touch-btn::after {
+  content: '';
+  position: absolute;
+  inset: -4px;
+  border-radius: 9999px;
+}
+
+/* 28px secondary buttons (Dodge, Pomegranate) -> 28 + 8 + 8 = 44px hit zone */
+.touch-btn-sm::after {
+  inset: -8px;
+}
+
+/* 36px-40px primary buttons (Left, Right, Mythic, Attack, Jump) -> 44px-48px hit zone */
+.touch-btn-md::after {
+  inset: -4px;
+}

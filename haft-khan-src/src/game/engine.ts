@@ -24,6 +24,8 @@ import { generateKhanInstance, GROUND_Y, LEVELS } from './levels';
 import { RELICS, rollRelicChoices } from './relics';
 import { BOSS_INTRO_DIALOGUES, BOSS_VICTORY_DIALOGUES, ENEMY_BARKS, KHAN1_COMBAT_BARKS, KHAN1_DAWN_DIALOGUES, KHAN2_DIALOGUES, PROLOGUE_DIALOGUES, ROSTAM_BARKS } from './dialogues';
 import { soundEngine } from './audio';
+import { hapticsEngine } from './haptics';
+import { loadSaveData } from './storage';
 
 export const VIRTUAL_WIDTH = 480;
 export const VIRTUAL_HEIGHT = 270;
@@ -143,6 +145,9 @@ export class GameEngine {
     }
     this.player = this.createInitialPlayer();
     this.boss = this.createBoss(LEVELS[0]);
+    const saved = loadSaveData();
+    this.highestReachedStage = saved.highestKhan;
+    this.bestScore = saved.bestScore;
     this.ram = this.createInitialRam(false);
     this.loadStage(0, false, false);
   }
@@ -750,6 +755,7 @@ export class GameEngine {
       p.invulnTimer = Math.max(p.invulnTimer, 1.4);
     }
     soundEngine.playPickup();
+    hapticsEngine.trigger('heal');
     this.spawnParticles(p.x + p.w / 2, p.y + p.h / 2, 18, '#be123c', 110, 80, 2);
     const line = ROSTAM_BARKS.flask[Math.floor(Math.random() * ROSTAM_BARKS.flask.length)];
     this.spawnBark(p.x + p.w / 2, p.y - 10, line.text, line.persianText, true);
@@ -858,6 +864,7 @@ export class GameEngine {
         p.grounded = false;
       }
       soundEngine.playJump();
+      hapticsEngine.trigger('dodge');
       this.spawnParticles(p.x + p.w / 2, p.y + p.h * 0.7, 10, '#67e8f9', 95, 95, 2);
     }
 
@@ -1012,6 +1019,7 @@ export class GameEngine {
       this.boss.stateTimer = Math.max(this.boss.stateTimer, 1.1);
       this.showBanner(`${this.boss.name.toUpperCase()} — ${this.boss.title.toUpperCase()}`);
       soundEngine.playBossTelegraph();
+      hapticsEngine.trigger('bossPhase');
       this.dialogueQueue = [];
       this.activeDialogue = null;
       this.queueDialogue(BOSS_INTRO_DIALOGUES[this.boss.id]);
@@ -1475,6 +1483,7 @@ export class GameEngine {
         this.bestScore = Math.max(this.bestScore, this.score);
         this.highestReachedStage = Math.max(this.highestReachedStage, 3);
         this.outcome = 'stage_clear';
+        hapticsEngine.trigger('khanClear');
         this.outcomeDelayTimer = 0.25;
       }
     }
@@ -2626,6 +2635,7 @@ export class GameEngine {
         b.backExposedTimer = 1.1;
         this.addTrauma(0.5);
         soundEngine.playPlayerHurt();
+        hapticsEngine.trigger('damageTaken');
         this.spawnParticles(SLEEPING_ROSTAM_X, GROUND_Y - 16, 18, '#ef4444', 110, 95, 2);
         this.spawnBark(
           SLEEPING_ROSTAM_X,
@@ -3082,6 +3092,7 @@ export class GameEngine {
       this.hitstopTimer = 0.032;
       this.addTrauma(0.24);
       soundEngine.playHeavyHit();
+      hapticsEngine.trigger(amount >= 28 ? 'hitHeavy' : 'hitLight');
       this.spawnParticles(e.x + e.w / 2, e.y + e.h / 2, 14, '#b91c1c', 115, 160, 2);
     }
 
@@ -3118,6 +3129,7 @@ export class GameEngine {
       this.hitstopTimer = 0.055;
       this.addTrauma(0.38);
       soundEngine.playHeavyHit();
+      hapticsEngine.trigger('hitHeavy');
       this.spawnParticles(b.x + b.w / 2, b.y + b.h / 2, 18, '#b91c1c', 135, 150, 3);
     }
 
@@ -3170,6 +3182,7 @@ export class GameEngine {
         this.queueDialogue(BOSS_VICTORY_DIALOGUES[b.id]);
       }
       soundEngine.playFanfare(true);
+      hapticsEngine.trigger('khanClear');
       this.spawnParticles(b.x + b.w / 2, b.y + b.h / 2, 36, '#eab64d', 180, 140, 3);
     }
   }
@@ -3196,6 +3209,7 @@ export class GameEngine {
     this.hitstopTimer = 0.045;
     this.addTrauma(0.55);
     soundEngine.playPlayerHurt();
+    hapticsEngine.trigger('damageTaken');
     this.spawnParticles(p.x + p.w / 2, p.y + p.h / 2, 18, '#b91c1c', 130, 160, 3);
 
     // Mantle of Babr-e Bayan relic: golden retaliation shockwaves on hit

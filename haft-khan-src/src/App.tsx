@@ -3,8 +3,11 @@ import { GameEngine, VIRTUAL_HEIGHT, VIRTUAL_WIDTH } from './game/engine';
 import { renderGame } from './game/renderer';
 import { InputState, HudSnapshot, RelicId } from './game/types';
 import { soundEngine, MusicTrackId } from './game/audio';
+import { hapticsEngine } from './game/haptics';
+import { loadSaveData, saveKhanProgress, HaftKhanSaveData } from './game/storage';
 import { preloadAllGameAtlases } from './game/spriteAtlases';
 import { preloadGameAssets } from './game/assets';
+import { getAssetLoadProgress, subscribeAssetProgress, AssetLoadProgress } from './game/assetProgress';
 import { GameHud, UiLang } from './components/GameHud';
 
 function pickMusicTrack(snap: HudSnapshot): MusicTrackId {
@@ -35,6 +38,41 @@ function pickMusicTrack(snap: HudSnapshot): MusicTrackId {
   }
 }
 
+function hasHudChanged(a: HudSnapshot, b: HudSnapshot): boolean {
+  return (
+    a.state !== b.state ||
+    a.khanIndex !== b.khanIndex ||
+    a.khanNumber !== b.khanNumber ||
+    a.outcome !== b.outcome ||
+    a.hp !== b.hp ||
+    a.maxHp !== b.maxHp ||
+    Math.round(a.ghostHp * 10) !== Math.round(b.ghostHp * 10) ||
+    a.flasks !== b.flasks ||
+    a.maxFlasks !== b.maxFlasks ||
+    Math.round(a.spirit) !== Math.round(b.spirit) ||
+    a.desertHeat !== b.desertHeat ||
+    a.score !== b.score ||
+    a.bestScore !== b.bestScore ||
+    a.kills !== b.kills ||
+    a.highestReachedStage !== b.highestReachedStage ||
+    a.bossActive !== b.bossActive ||
+    a.bossHp !== b.bossHp ||
+    Math.round(a.bossGhostHp * 10) !== Math.round(b.bossGhostHp * 10) ||
+    a.bossVeiled !== b.bossVeiled ||
+    a.activeDialogue !== b.activeDialogue ||
+    a.pendingRelicChoices.length !== b.pendingRelicChoices.length ||
+    a.relics.length !== b.relics.length ||
+    a.khan2Phase !== b.khan2Phase ||
+    a.prologuePhase !== b.prologuePhase ||
+    a.onagerHunted !== b.onagerHunted ||
+    a.backExposed !== b.backExposed ||
+    a.slumberHp !== b.slumberHp ||
+    a.ramActive !== b.ramActive ||
+    a.ramInSanctuary !== b.ramInSanctuary ||
+    a.playableHero !== b.playableHero
+  );
+}
+
 export default function App() {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const engineRef = useRef<GameEngine>(new GameEngine());
@@ -47,7 +85,12 @@ export default function App() {
     return 'fa';
   });
 
-  const [muted, setMuted] = useState<boolean>(false);
+  const [muted, setMuted] = useState<boolean>(() => soundEngine.muted);
+  const [hapticsEnabled, setHapticsEnabled] = useState<boolean>(() => hapticsEngine.isEnabled());
+  const hapticsSupported = hapticsEngine.isSupported();
+  const [saveData, setSaveData] = useState<HaftKhanSaveData>(() => loadSaveData());
+  const [assetProgress, setAssetProgress] = useState<AssetLoadProgress>(() => getAssetLoadProgress());
+  const [gateReleased, setGateReleased] = useState<boolean>(false);
   const [hud, setHud] = useState<HudSnapshot>(() => engineRef.current.getHudSnapshot());
 
   // Unified Input Hub
@@ -68,17 +111,26 @@ export default function App() {
     setHud(snap);
   }, []);
 
+  const handleStartFromKhan = useCallback(
+    (startStageIdx: number) => {
+      const engine = engineRef.current;
+      if (document.activeElement instanceof HTMLElement) {
+        document.activeElement.blur();
+      }
+      keysHeldRef.current.clear();
+      soundEngine.startAmbient();
+      engine.startNewRun(startStageIdx);
+      const snap = engine.getHudSnapshot();
+      setSaveData(saveKhanProgress(snap.khanNumber, snap.highestReachedStage, snap.bestScore));
+      syncDomState(snap);
+      canvasRef.current?.focus();
+    },
+    [syncDomState]
+  );
+
   const handleStartRun = useCallback(() => {
-    const engine = engineRef.current;
-    if (document.activeElement instanceof HTMLElement) {
-      document.activeElement.blur();
-    }
-    keysHeldRef.current.clear();
-    soundEngine.startAmbient();
-    engine.startNewRun(0);
-    syncDomState(engine.getHudSnapshot());
-    canvasRef.current?.focus();
-  }, [syncDomState]);
+    handleStartFromKhan(0);
+  }, [handleStartFromKhan]);
 
   const handleSelectRelic = useCallback(
     (relicId: RelicId) => {
@@ -141,6 +193,11 @@ export default function App() {
   const handleToggleMute = useCallback(() => {
     const nextMuted = soundEngine.toggleMute();
     setMuted(nextMuted);
+  }, []);
+
+  const handleToggleHaptics = useCallback(() => {
+    const nextEnabled = hapticsEngine.toggle();
+    setHapticsEnabled(nextEnabled);
   }, []);
 
   const handleToggleLang = useCallback(() => {
@@ -207,6 +264,18 @@ export default function App() {
   }, [handleStartRun, handleSelectRelic, handleRestart, handleToggleMute, handleToggleLang, lang]);
 
   useEffect(() => {
+    const unsub = subscribeAssetProgress((prog) => {
+      setAssetProgress(prog);
+      if (prog.ready) setGateReleased(true);
+    });
+    const safetyTimer = window.setTimeout(() => setGateReleased(true), 3500);
+    return () => {
+      unsub();
+      window.clearTimeout(safetyTimer);
+    };
+  }, []);
+
+  useEffect(() => {
     const unlock = () => soundEngine.unlockAudio();
     const onVisibility = () => soundEngine.setTabHidden(document.hidden);
     window.addEventListener('pointerdown', unlock, { once: true });
@@ -227,6 +296,12 @@ export default function App() {
       keysHeldRef.current.clear();
     }
   }, [hud.state, hud.khanNumber, hud.khan2Phase, hud.bossActive, hud.pendingRelicChoices.length]);
+
+  useEffect(() => {
+    if (hud.state === 'playing' || hud.state === 'gameover') {
+      setSaveData(saveKhanProgress(hud.khanNumber, hud.highestReachedStage, hud.bestScore));
+    }
+  }, [hud.state, hud.khanNumber, hud.highestReachedStage, hud.bestScore]);
 
   useEffect(() => {
     preloadAllGameAtlases();
@@ -349,13 +424,7 @@ export default function App() {
     let animId = 0;
     let lastTime = performance.now();
     let lastHudSync = 0;
-    let prevState = engine.state;
-    let prevHp = engine.player.hp;
-    let prevFlasks = engine.player.flasks;
-    let prevBossHp = engine.boss.hp;
-    let prevDialogue = engine.activeDialogue;
-    let prevRelicsLen = engine.pendingRelicChoices.length;
-    let prevRamShelter = engine.isPlayerInRamSanctuary();
+    let lastSnap = engine.getHudSnapshot();
 
     const tick = (now: number) => {
       const rawDt = (now - lastTime) / 1000;
@@ -395,26 +464,23 @@ export default function App() {
         }
       }
 
-      const ramShelter = engine.isPlayerInRamSanctuary();
-      const stateChanged =
-        engine.state !== prevState ||
-        engine.player.hp !== prevHp ||
-        engine.player.flasks !== prevFlasks ||
-        engine.boss.hp !== prevBossHp ||
-        engine.activeDialogue !== prevDialogue ||
-        engine.pendingRelicChoices.length !== prevRelicsLen ||
-        ramShelter !== prevRamShelter;
+      const urgentChange =
+        engine.state !== lastSnap.state ||
+        engine.player.hp !== lastSnap.hp ||
+        engine.player.flasks !== lastSnap.flasks ||
+        engine.boss.hp !== lastSnap.bossHp ||
+        engine.activeDialogue !== lastSnap.activeDialogue ||
+        engine.pendingRelicChoices.length !== lastSnap.pendingRelicChoices.length;
 
-      if (stateChanged || now - lastHudSync > 100) {
-        prevState = engine.state;
-        prevHp = engine.player.hp;
-        prevFlasks = engine.player.flasks;
-        prevBossHp = engine.boss.hp;
-        prevDialogue = engine.activeDialogue;
-        prevRelicsLen = engine.pendingRelicChoices.length;
-        prevRamShelter = ramShelter;
-        lastHudSync = now;
-        syncDomState(engine.getHudSnapshot());
+      if (urgentChange || now - lastHudSync >= 80) {
+        const nextSnap = engine.getHudSnapshot();
+        if (hasHudChanged(lastSnap, nextSnap)) {
+          lastSnap = nextSnap;
+          lastHudSync = now;
+          syncDomState(nextSnap);
+        } else {
+          lastHudSync = now;
+        }
       }
 
       animId = requestAnimationFrame(tick);
@@ -457,7 +523,12 @@ export default function App() {
         hud={hud}
         muted={muted}
         lang={lang}
+        highestKhan={saveData.highestKhan}
+        lastKhan={saveData.lastKhan}
+        hapticsEnabled={hapticsEnabled}
+        hapticsSupported={hapticsSupported}
         onStartRun={handleStartRun}
+        onStartFromKhan={handleStartFromKhan}
         onSelectRelic={handleSelectRelic}
         onDismissDialogue={handleDismissDialogue}
         onResume={handleResume}
@@ -466,9 +537,39 @@ export default function App() {
         onRestart={handleRestart}
         onReturnTitle={handleReturnTitle}
         onToggleMute={handleToggleMute}
+        onToggleHaptics={handleToggleHaptics}
         onToggleLang={handleToggleLang}
         onTouchControl={handleTouchControl}
       />
+
+      {!gateReleased && (
+        <div
+          role="status"
+          aria-live="polite"
+          className="fixed inset-0 z-50 bg-[#06070a] flex flex-col items-center justify-center gap-4 px-6"
+        >
+          <div className="text-center space-y-1">
+            <div className="font-shahnameh text-2xl sm:text-3xl font-bold text-[#f8ecd1]">
+              {lang === 'fa' ? 'هفت‌خوانِ رستم' : 'HAFT KHAN'}
+            </div>
+            <div className="text-[11px] tracking-[0.2em] uppercase text-[#d4a243]/90">
+              {lang === 'fa' ? 'در حال آماده‌سازی نگاره‌ها...' : 'Preparing Atlases...'}
+            </div>
+          </div>
+          <div className="w-52 sm:w-64 h-1 bg-[#121622] border border-[#d4a243]/40 overflow-hidden">
+            <div
+              className="h-full bg-[#d4a243] transition-[width] duration-150"
+              style={{
+                width: `${
+                  assetProgress.total > 0
+                    ? Math.min(100, Math.round((assetProgress.loaded / assetProgress.total) * 100))
+                    : 15
+                }%`,
+              }}
+            />
+          </div>
+        </div>
+      )}
     </div>
   );
 }

@@ -1479,3 +1479,32 @@ html.night .topbar {
     font-size: .74rem !important;
   }
 }
+
+/* Cross-link to Haft Khan interactive game (/haft-khan/) */
+.sm-hero-acts {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: .65rem;
+}
+.sm-cta-game {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  text-decoration: none;
+  background: transparent !important;
+  color: var(--gold, #d5b054) !important;
+  border: 1px solid var(--gold, #d5b054) !important;
+}
+.sm-cta-game:hover {
+  background: rgba(213, 176, 84, .14) !important;
+}
+.cover-actions .sm-game-link {
+  text-decoration: none;
+  border-color: var(--gold, #d5b054);
+  color: var(--gold, #d5b054);
+}
+.cover-actions .sm-game-link:hover {
+  background: rgba(213, 176, 84, .12);
+}

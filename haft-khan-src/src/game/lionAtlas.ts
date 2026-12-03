@@ -29,7 +29,7 @@ export const LION_ANIMS: Record<LionAnimName, LionAnimDef> = {
 export type LionAtlasAssets = SpriteAtlasAssets;
 
 export function getShirEJiyanAtlas(): LionAtlasAssets {
-  return getSpriteAtlas('/assets/sprites/shir_e_jiyan_atlas.png', true);
+  return getSpriteAtlas('/assets/sprites/shir_e_jiyan_atlas.webp', true);
 }
 
 /**

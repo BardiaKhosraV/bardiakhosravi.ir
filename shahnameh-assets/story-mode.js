@@ -401,7 +401,7 @@
       '<div class="arch"><img alt="' + esc(e.dt) + '" src="' + im.h + '"></div>' +
       '<h2 class="t-display">' + esc(e.dt) + '</h2><p class="t-body">' + esc(hook) + '</p>' +
       '<div class="t-meta" style="margin-bottom:1.1rem">' + fa(e.sc.length) + ' صحنه &nbsp;—&nbsp; ' + fa(e.n) + ' بیت &nbsp;—&nbsp; ' + fa(Math.round(p * 100)) + '٪ خوانده‌شده</div>' +
-      '<button class="sm-cta" data-play="' + next + '">' + icFill("play") + (p > 0 ? 'ادامهٔ داستان' : 'شروع داستان') + '</button></div>';
+      '<div class="sm-hero-acts"><button class="sm-cta" data-play="' + next + '">' + icFill("play") + (p > 0 ? 'ادامهٔ داستان' : 'شروع داستان') + '</button>' + (e.t === "هفت‌خوان رستم" ? '<a class="sm-cta sm-cta-game" href="/haft-khan/">تجربهٔ بازی هفت‌خوان ←</a>' : '') + '</div></div>';
     h += sec("نقشهٔ صحنه‌ها", fa(e.sc.length) + " صحنه") + '<div class="sm-scs">';
     e.sc.forEach(function (si, k) {
       var done = isDone(si);
@@ -1319,6 +1319,13 @@
     b2.addEventListener("click", function () { open("home"); });
     acts.insertBefore(b2, acts.firstChild);
     if (sb) { sb.textContent = "متن کامل"; sb.className = "btn ghost"; }
+    if (!acts.querySelector(".sm-game-link")) {
+      var gameLink = document.createElement("a");
+      gameLink.className = "btn ghost sm-game-link";
+      gameLink.href = "/haft-khan/";
+      gameLink.textContent = "بازی هفت‌خوانِ رستم";
+      acts.appendChild(gameLink);
+    }
   }
 
   /* ---- Cover Resume Button & Hash/History State Restoration ---- */

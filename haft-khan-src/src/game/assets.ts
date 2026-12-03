@@ -1,4 +1,5 @@
 import { EnemyEntity } from './types';
+import { markTrackedAssetSettled, registerTrackedAsset } from './assetProgress';
 
 export interface SpriteSheetAsset {
   ready: boolean;
@@ -60,8 +61,21 @@ function resolvePublicAsset(path: string): string {
 
 function loadRawImage(src: string, onLoad: (img: HTMLImageElement) => void): void {
   if (typeof Image === 'undefined') return;
+  registerTrackedAsset(src);
   const img = new Image();
-  img.onload = () => onLoad(img);
+  img.decoding = 'async';
+  const finish = (ok: boolean) => {
+    if (ok) onLoad(img);
+    markTrackedAssetSettled(src);
+  };
+  img.onload = () => {
+    if (typeof img.decode === 'function') {
+      img.decode().then(() => finish(true)).catch(() => finish(true));
+    } else {
+      finish(true);
+    }
+  };
+  img.onerror = () => finish(false);
   img.src = resolvePublicAsset(src);
 }
 
@@ -75,7 +89,7 @@ export function getBloodMonsterAssets(): SpriteSheetAsset {
   }
   if (!bloodMonsterLoading) {
     bloodMonsterLoading = true;
-    loadRawImage('/assets/sprites/blood_monster_atlas.png', (img) => {
+    loadRawImage('/assets/sprites/blood_monster_atlas.webp', (img) => {
       bloodMonsterCache = {
         ready: true,
         image: img,
@@ -91,13 +105,13 @@ export function getWorldAssets(): WorldPixelAssets {
   if (typeof Image === 'undefined') return worldCache;
   if (!worldLoading) {
     worldLoading = true;
-    loadRawImage('/assets/tiles/floor_tiles.png', (img) => { worldCache.floorTiles = img; });
-    loadRawImage('/assets/tiles/other_tiles.png', (img) => { worldCache.otherTiles = img; });
-    loadRawImage('/assets/tiles/decor_props.png', (img) => { worldCache.decorProps = img; });
-    loadRawImage('/assets/props/torch_sheet.png', (img) => { worldCache.torchSheet = img; });
-    loadRawImage('/assets/props/campfire_sheet.png', (img) => { worldCache.campfireSheet = img; });
-    loadRawImage('/assets/props/portal_sheet.png', (img) => { worldCache.portalSheet = img; });
-    loadRawImage('/assets/bg/forest_silhouette.png', (img) => { worldCache.forestSilhouette = img; });
+    loadRawImage('/assets/tiles/floor_tiles.webp', (img) => { worldCache.floorTiles = img; });
+    loadRawImage('/assets/tiles/other_tiles.webp', (img) => { worldCache.otherTiles = img; });
+    loadRawImage('/assets/tiles/decor_props.webp', (img) => { worldCache.decorProps = img; });
+    loadRawImage('/assets/props/torch_sheet.webp', (img) => { worldCache.torchSheet = img; });
+    loadRawImage('/assets/props/campfire_sheet.webp', (img) => { worldCache.campfireSheet = img; });
+    loadRawImage('/assets/props/portal_sheet.webp', (img) => { worldCache.portalSheet = img; });
+    loadRawImage('/assets/bg/forest_silhouette.webp', (img) => { worldCache.forestSilhouette = img; });
   }
   return worldCache;
 }
