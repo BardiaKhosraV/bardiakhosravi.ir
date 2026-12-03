@@ -1,0 +1,31 @@
+{
+  "name": "هفت‌خوانِ رستم — Haft Khan",
+  "short_name": "هفت‌خوان",
+  "description": "بازی پلتفرمر حماسی هفت‌خوان رستم برگرفته از شاهنامه فردوسی",
+  "start_url": "/haft-khan/",
+  "scope": "/haft-khan/",
+  "display": "fullscreen",
+  "display_override": [
+    "fullscreen",
+    "standalone"
+  ],
+  "orientation": "landscape",
+  "background_color": "#06070a",
+  "theme_color": "#06070a",
+  "dir": "rtl",
+  "lang": "fa",
+  "icons": [
+    {
+      "src": "/icons/icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any maskable"
+    },
+    {
+      "src": "/icons/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any maskable"
+    }
+  ]
+}
