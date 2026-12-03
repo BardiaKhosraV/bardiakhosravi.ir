@@ -1,5 +1,4 @@
 import React from 'react';
-import { LEVELS } from '../../game/levels';
 import { UiLang } from './types';
 
 interface TitleScreenProps {
@@ -8,17 +7,12 @@ interface TitleScreenProps {
   isTouch: boolean;
   isShort: boolean;
   isFullscreen: boolean;
-  highestKhan: number;
-  lastKhan: number;
   onStartRun: () => void;
-  onStartFromKhan: (khanIdx: number) => void;
   onToggleLang: () => void;
   onToggleMute: () => void;
   onToggleFullscreen: () => void;
   onRequestLandscapeFullscreen: () => void;
 }
-
-const PERSIAN_DIGITS = ['۰', '۱', '۲', '۳', '۴', '۵', '۶', '۷'];
 
 export const TitleScreen: React.FC<TitleScreenProps> = React.memo(({
   lang,
@@ -26,17 +20,13 @@ export const TitleScreen: React.FC<TitleScreenProps> = React.memo(({
   isTouch,
   isShort,
   isFullscreen,
-  highestKhan,
-  lastKhan,
   onStartRun,
-  onStartFromKhan,
   onToggleLang,
   onToggleMute,
   onToggleFullscreen,
   onRequestLandscapeFullscreen,
 }) => {
   const isFa = lang === 'fa';
-  const resumeIdx = lastKhan > 0 ? lastKhan : highestKhan;
 
   return (
     <main className="flex flex-col justify-between h-full w-full max-w-6xl mx-auto">
@@ -101,111 +91,31 @@ export const TitleScreen: React.FC<TitleScreenProps> = React.memo(({
             : 'Seven trials of fire and shadow await the champion of Iran.'}
         </p>
 
-        <div className={`flex flex-col items-center ${isShort ? 'gap-2' : 'gap-4'}`}>
-          <div className="flex flex-wrap items-center justify-center gap-2">
-            {highestKhan > 0 && (
-              <button
-                type="button"
-                data-continue="true"
-                onClick={(e) => {
-                  e.currentTarget.blur();
-                  if (isTouch) onRequestLandscapeFullscreen();
-                  onStartFromKhan(resumeIdx);
-                }}
-                className={`group relative bg-[#d4a243] hover:bg-[#eab64d] text-[#07080d] border border-[#f5d07a] shadow-[0_8px_28px_rgba(0,0,0,0.88)] transition-colors cursor-pointer whitespace-nowrap shrink-0 flex items-center gap-2 ${
-                  isShort ? 'px-4 py-1.5' : 'px-6 py-2.5'
-                }`}
-              >
-                <span className="w-1.5 h-1.5 rotate-45 bg-[#07080d]" />
-                <span
-                  className={
-                    isFa
-                      ? `font-shahnameh font-bold tracking-wide ${isShort ? 'text-sm' : 'text-lg'}`
-                      : `font-display font-bold tracking-[0.12em] uppercase ${isShort ? 'text-xs' : 'text-sm'}`
-                  }
-                >
-                  {isFa
-                    ? `ادامه از خوان ${PERSIAN_DIGITS[resumeIdx] ?? resumeIdx}`
-                    : `Continue Khan ${resumeIdx}`}
-                </span>
-              </button>
-            )}
-
-            <button
-              type="button"
-              data-start="true"
-              onClick={(e) => {
-                e.currentTarget.blur();
-                if (isTouch) onRequestLandscapeFullscreen();
-                onStartRun();
-              }}
-              className={`group relative bg-[#0e1018]/92 hover:bg-[#1b1924] text-[#f8ecd1] border border-[#d4a243] shadow-[0_8px_28px_rgba(0,0,0,0.88)] transition-colors cursor-pointer whitespace-nowrap shrink-0 flex items-center gap-2.5 ${
-                isShort
-                  ? highestKhan > 0 ? 'px-4 py-1.5' : 'px-6 py-2'
-                  : highestKhan > 0 ? 'px-5 py-2.5' : 'px-9 py-3'
-              }`}
+        <div className={`flex flex-col items-center ${isShort ? 'gap-2.5' : 'gap-5'}`}>
+          <button
+            type="button"
+            data-start="true"
+            onClick={(e) => {
+              e.currentTarget.blur();
+              if (isTouch) onRequestLandscapeFullscreen();
+              onStartRun();
+            }}
+            className={`group relative bg-[#0e1018]/92 hover:bg-[#1b1924] text-[#f8ecd1] border border-[#d4a243] shadow-[0_8px_28px_rgba(0,0,0,0.88)] transition-colors cursor-pointer whitespace-nowrap shrink-0 flex items-center gap-3 ${
+              isShort ? 'px-6 py-2' : 'px-9 py-3'
+            }`}
+          >
+            <span className="w-1.5 h-1.5 rotate-45 bg-[#d4a243] group-hover:scale-125 transition-transform" />
+            <span
+              className={
+                isFa
+                  ? `font-shahnameh font-bold tracking-wide ${isShort ? 'text-base' : 'text-xl'}`
+                  : `font-display font-bold tracking-[0.18em] uppercase ${isShort ? 'text-sm' : 'text-base'}`
+              }
             >
-              <span className="w-1.5 h-1.5 rotate-45 bg-[#d4a243] group-hover:scale-125 transition-transform" />
-              <span
-                className={
-                  isFa
-                    ? `font-shahnameh font-bold tracking-wide ${
-                        isShort
-                          ? highestKhan > 0 ? 'text-sm' : 'text-base'
-                          : highestKhan > 0 ? 'text-base' : 'text-xl'
-                      }`
-                    : `font-display font-bold tracking-[0.14em] uppercase ${
-                        isShort ? 'text-xs' : highestKhan > 0 ? 'text-sm' : 'text-base'
-                      }`
-                }
-              >
-                {highestKhan > 0
-                  ? isFa ? 'از ابتدا' : 'New Run'
-                  : isFa ? 'آغازِ هفت‌خوان' : 'Begin Pilgrimage'}
-              </span>
-              <span className="w-1.5 h-1.5 rotate-45 bg-[#d4a243] group-hover:scale-125 transition-transform" />
-            </button>
-          </div>
-
-          {highestKhan > 0 && (
-            <div
-              dir={isFa ? 'rtl' : 'ltr'}
-              aria-label={isFa ? 'انتخاب خوان‌های بازشده' : 'Unlocked Trials Selector'}
-              className="flex items-center justify-center gap-1"
-            >
-              {LEVELS.map((lvl) => {
-                const unlocked = lvl.khanNumber <= highestKhan;
-                const isCurrent = lvl.khanNumber === resumeIdx;
-                const faNum = PERSIAN_DIGITS[lvl.khanNumber] ?? String(lvl.khanNumber);
-                return (
-                  <button
-                    key={lvl.khanNumber}
-                    type="button"
-                    disabled={!unlocked}
-                    title={
-                      unlocked
-                        ? isFa ? lvl.persianTitle : lvl.title
-                        : isFa ? 'قفل‌شده' : 'Locked'
-                    }
-                    onClick={(e) => {
-                      e.currentTarget.blur();
-                      if (isTouch) onRequestLandscapeFullscreen();
-                      onStartFromKhan(lvl.khanNumber);
-                    }}
-                    className={`w-6 h-6 text-[10px] font-bold border transition-colors flex items-center justify-center ${
-                      unlocked
-                        ? isCurrent
-                          ? 'bg-[#d4a243]/25 border-[#fde68a] text-[#fde68a] cursor-pointer'
-                          : 'bg-[#090b12]/88 border-[#d4a243]/60 text-[#f8ecd1] hover:border-[#fde68a] cursor-pointer'
-                        : 'bg-[#090b12]/45 border-[#475569]/35 text-[#64748b] opacity-35 pointer-events-none'
-                    }`}
-                  >
-                    {isFa ? faNum : lvl.khanNumber === 0 ? 'P' : lvl.khanNumber}
-                  </button>
-                );
-              })}
-            </div>
-          )}
+              {isFa ? 'آغازِ هفت‌خوان' : 'Begin Pilgrimage'}
+            </span>
+            <span className="w-1.5 h-1.5 rotate-45 bg-[#d4a243] group-hover:scale-125 transition-transform" />
+          </button>
 
           <div className="flex items-center justify-center gap-3 sm:gap-4 text-xs tracking-wider text-[#e2e8f0]/90 hud-stroke">
             <button

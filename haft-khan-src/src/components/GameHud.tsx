@@ -18,12 +18,9 @@ interface GameHudProps {
   hud: HudSnapshot;
   muted: boolean;
   lang: UiLang;
-  highestKhan: number;
-  lastKhan: number;
   hapticsEnabled: boolean;
   hapticsSupported: boolean;
   onStartRun: () => void;
-  onStartFromKhan: (khanIdx: number) => void;
   onSelectRelic: (id: RelicId) => void;
   onDismissDialogue: () => void;
   onResume: () => void;
@@ -62,12 +59,9 @@ export const GameHud: React.FC<GameHudProps> = ({
   hud,
   muted,
   lang,
-  highestKhan,
-  lastKhan,
   hapticsEnabled,
   hapticsSupported,
   onStartRun,
-  onStartFromKhan,
   onSelectRelic,
   onDismissDialogue,
   onResume,
@@ -176,10 +170,7 @@ export const GameHud: React.FC<GameHudProps> = ({
           isTouch={viewport.isTouch}
           isShort={viewport.isShort}
           isFullscreen={isFullscreen}
-          highestKhan={highestKhan}
-          lastKhan={lastKhan}
           onStartRun={onStartRun}
-          onStartFromKhan={onStartFromKhan}
           onToggleLang={onToggleLang}
           onToggleMute={onToggleMute}
           onToggleFullscreen={handleToggleFullscreen}

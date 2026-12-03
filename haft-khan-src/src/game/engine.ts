@@ -33,8 +33,8 @@ export const SLEEPING_ROSTAM_X = 128;
 const GRAVITY = 780;
 const BASE_PLAYER_SPEED = 138;
 const JUMP_VELOCITY = -320;
-const COYOTE_DURATION = 0.11;
-const JUMP_BUFFER_DURATION = 0.12;
+const COYOTE_DURATION = 0.14;
+const JUMP_BUFFER_DURATION = 0.16;
 const ATTACK_BUFFER_DURATION = 0.14;
 const MAX_PARTICLES = 140;
 const MAX_PROJECTILES = 36;
@@ -913,8 +913,8 @@ export class GameEngine {
       }
     }
 
-    if (input.jumpJustReleased && p.vy < -60) {
-      p.vy *= 0.45;
+    if (input.jumpJustReleased && p.vy < -75) {
+      p.vy *= 0.62;
     }
 
     p.vy = Math.min(440, p.vy + GRAVITY * dt);

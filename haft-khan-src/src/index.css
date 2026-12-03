@@ -114,3 +114,9 @@
 .touch-btn-md::after {
   inset: -4px;
 }
+
+.touch-dpad {
+  touch-action: none;
+  -webkit-tap-highlight-color: transparent;
+  user-select: none;
+}

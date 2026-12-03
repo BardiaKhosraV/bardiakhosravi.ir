@@ -4,7 +4,7 @@ import { renderGame } from './game/renderer';
 import { InputState, HudSnapshot, RelicId } from './game/types';
 import { soundEngine, MusicTrackId } from './game/audio';
 import { hapticsEngine } from './game/haptics';
-import { loadSaveData, saveKhanProgress, HaftKhanSaveData } from './game/storage';
+import { saveKhanProgress } from './game/storage';
 import { preloadAllGameAtlases } from './game/spriteAtlases';
 import { preloadGameAssets } from './game/assets';
 import { getAssetLoadProgress, subscribeAssetProgress, AssetLoadProgress } from './game/assetProgress';
@@ -88,7 +88,6 @@ export default function App() {
   const [muted, setMuted] = useState<boolean>(() => soundEngine.muted);
   const [hapticsEnabled, setHapticsEnabled] = useState<boolean>(() => hapticsEngine.isEnabled());
   const hapticsSupported = hapticsEngine.isSupported();
-  const [saveData, setSaveData] = useState<HaftKhanSaveData>(() => loadSaveData());
   const [assetProgress, setAssetProgress] = useState<AssetLoadProgress>(() => getAssetLoadProgress());
   const [gateReleased, setGateReleased] = useState<boolean>(false);
   const [hud, setHud] = useState<HudSnapshot>(() => engineRef.current.getHudSnapshot());
@@ -102,6 +101,7 @@ export default function App() {
   const dodgeJustPressedRef = useRef<boolean>(false);
   const flaskJustPressedRef = useRef<boolean>(false);
   const pauseJustPressedRef = useRef<boolean>(false);
+  const touchJumpDownAtRef = useRef<number>(0);
 
   const syncDomState = useCallback((snap: HudSnapshot) => {
     if (typeof document !== 'undefined') {
@@ -121,7 +121,7 @@ export default function App() {
       soundEngine.startAmbient();
       engine.startNewRun(startStageIdx);
       const snap = engine.getHudSnapshot();
-      setSaveData(saveKhanProgress(snap.khanNumber, snap.highestReachedStage, snap.bestScore));
+      saveKhanProgress(snap.khanNumber, snap.highestReachedStage, snap.bestScore);
       syncDomState(snap);
       canvasRef.current?.focus();
     },
@@ -223,11 +223,18 @@ export default function App() {
       else keysHeldRef.current.delete('ArrowRight');
     } else if (action === 'jump') {
       if (pressed) {
-        if (!keysHeldRef.current.has('Space')) jumpJustPressedRef.current = true;
+        if (!keysHeldRef.current.has('Space')) {
+          jumpJustPressedRef.current = true;
+          touchJumpDownAtRef.current = performance.now();
+        }
         keysHeldRef.current.add('Space');
       } else {
+        const heldMs = performance.now() - touchJumpDownAtRef.current;
         keysHeldRef.current.delete('Space');
-        jumpJustReleasedRef.current = true;
+        // Quick mobile taps (< 115ms) execute a full jump instead of a stunted micro-hop
+        if (heldMs >= 115) {
+          jumpJustReleasedRef.current = true;
+        }
       }
     } else if (action === 'attack' && pressed) {
       attackJustPressedRef.current = true;
@@ -299,7 +306,7 @@ export default function App() {
 
   useEffect(() => {
     if (hud.state === 'playing' || hud.state === 'gameover') {
-      setSaveData(saveKhanProgress(hud.khanNumber, hud.highestReachedStage, hud.bestScore));
+      saveKhanProgress(hud.khanNumber, hud.highestReachedStage, hud.bestScore);
     }
   }, [hud.state, hud.khanNumber, hud.highestReachedStage, hud.bestScore]);
 
@@ -523,12 +530,9 @@ export default function App() {
         hud={hud}
         muted={muted}
         lang={lang}
-        highestKhan={saveData.highestKhan}
-        lastKhan={saveData.lastKhan}
         hapticsEnabled={hapticsEnabled}
         hapticsSupported={hapticsSupported}
         onStartRun={handleStartRun}
-        onStartFromKhan={handleStartFromKhan}
         onSelectRelic={handleSelectRelic}
         onDismissDialogue={handleDismissDialogue}
         onResume={handleResume}
