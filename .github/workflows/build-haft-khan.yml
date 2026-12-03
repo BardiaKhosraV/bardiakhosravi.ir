@@ -1,0 +1,43 @@
+name: Build Haft Khan Game
+
+on:
+  push:
+    branches: [ main ]
+    paths:
+      - 'haft-khan-src/**'
+      - '.github/workflows/build-haft-khan.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: 'npm'
+          cache-dependency-path: 'haft-khan-src/package-lock.json'
+
+      - name: Install dependencies and build game
+        working-directory: haft-khan-src
+        run: |
+          npm ci
+          npm run build
+
+      - name: Commit built game to /haft-khan/
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add haft-khan
+          if ! git diff --cached --quiet; then
+            git commit -m "Build Haft Khan game with OST"
+            git push
+          fi
+          
