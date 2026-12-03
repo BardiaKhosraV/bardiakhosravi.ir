@@ -262,6 +262,40 @@ const ROSTAM_COLORS: Record<string, string> = {
   D: '#450a0a', // Deep crimson drapery shadow
 };
 
+function drawGorzCrescentSmear(ctx: CanvasRenderingContext2D, p: PlayerEntity, mounted: boolean): void {
+  if (p.attackPhase !== 'active') return;
+  const isFinisher = p.attackCombo === 0 || Boolean(p.plunging);
+  const cx = mounted ? 22 : 16;
+  const cy = mounted ? -28 : -20;
+  const outerR = (mounted ? 34 : 27) + (isFinisher ? 5 : 0);
+  const startA = p.attackCombo === 1 ? -1.35 : -1.15;
+  const endA = p.attackCombo === 1 ? 0.85 : 1.05;
+
+  ctx.save();
+  // Outer crimson-gold aura sweep
+  ctx.strokeStyle = isFinisher ? 'rgba(220, 38, 38, 0.52)' : 'rgba(212, 162, 67, 0.42)';
+  ctx.lineWidth = isFinisher ? 8 : 6;
+  ctx.lineCap = 'round';
+  ctx.beginPath();
+  ctx.arc(cx, cy, outerR, startA, endA);
+  ctx.stroke();
+
+  // Mid glowing ancient-gold crescent
+  ctx.strokeStyle = isFinisher ? 'rgba(250, 204, 21, 0.88)' : 'rgba(243, 207, 122, 0.82)';
+  ctx.lineWidth = isFinisher ? 4 : 3;
+  ctx.beginPath();
+  ctx.arc(cx + 1, cy, outerR + 1, startA + 0.12, endA - 0.08);
+  ctx.stroke();
+
+  // Razor-sharp ivory specular edge
+  ctx.strokeStyle = '#fffbeb';
+  ctx.lineWidth = 1.4;
+  ctx.beginPath();
+  ctx.arc(cx + 2, cy, outerR + 2, startA + 0.25, endA - 0.15);
+  ctx.stroke();
+  ctx.restore();
+}
+
 export function drawDetailedRostam(
   ctx: CanvasRenderingContext2D,
   p: PlayerEntity,
@@ -301,6 +335,22 @@ export function drawDetailedRostam(
     ctx.restore();
   }
 
+  // Armored Combat Dodge golden wind-arc
+  if ((p.dodgeTimer ?? 0) > 0) {
+    ctx.save();
+    ctx.strokeStyle = 'rgba(212, 162, 67, 0.72)';
+    ctx.lineWidth = 1.8;
+    ctx.beginPath();
+    ctx.arc(-4, -18, 20, Math.PI * 0.65, Math.PI * 1.35);
+    ctx.stroke();
+    ctx.strokeStyle = 'rgba(254, 240, 138, 0.55)';
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    ctx.arc(-9, -18, 16, Math.PI * 0.72, Math.PI * 1.28);
+    ctx.stroke();
+    ctx.restore();
+  }
+
   // Short-Tempered Titan Wrath Aura (খشمِ تهمتن)
   if (p.furyTimer > 0) {
     ctx.save();
@@ -331,6 +381,7 @@ export function drawDetailedRostam(
         ROSTAM_MOUNTED_CELL_W,
         ROSTAM_MOUNTED_CELL_H
       );
+      drawGorzCrescentSmear(ctx, p, true);
       ctx.restore();
       return;
     }
@@ -352,6 +403,7 @@ export function drawDetailedRostam(
       ROSTAM_CELL_W,
       ROSTAM_CELL_H
     );
+    drawGorzCrescentSmear(ctx, p, false);
     ctx.restore();
 
     if (p.lassoTarget && p.mythicActiveTimer > 0) {
@@ -1188,19 +1240,31 @@ export function drawPlayableRakhsh(
   }
   if (p.attackPhase === 'active') {
     ctx.save();
-    ctx.strokeStyle = '#fbbf24';
+    ctx.lineCap = 'round';
+    ctx.strokeStyle = 'rgba(245, 158, 11, 0.45)';
+    ctx.lineWidth = 6;
+    ctx.beginPath();
+    ctx.arc(24, -18, 22, -1.15, 0.95);
+    ctx.stroke();
+    ctx.strokeStyle = '#fef08a';
     ctx.lineWidth = 2;
     ctx.beginPath();
-    ctx.arc(24, -18, 22, -1.1, 0.9);
+    ctx.arc(25, -18, 23, -1.0, 0.85);
     ctx.stroke();
     ctx.restore();
   }
   if (p.bitePhase === 'active') {
     ctx.save();
-    ctx.strokeStyle = '#ef4444';
+    ctx.lineCap = 'round';
+    ctx.strokeStyle = 'rgba(220, 38, 38, 0.55)';
+    ctx.lineWidth = 6;
+    ctx.beginPath();
+    ctx.arc(26, -24, 17, -1.0, 1.0);
+    ctx.stroke();
+    ctx.strokeStyle = '#fecaca';
     ctx.lineWidth = 2;
     ctx.beginPath();
-    ctx.arc(26, -24, 16, -0.9, 0.9);
+    ctx.arc(27, -24, 18, -0.85, 0.85);
     ctx.stroke();
     ctx.restore();
   }

@@ -110,7 +110,7 @@ export function renderGame(
   const shakeMag = engine.cameraTrauma * engine.cameraTrauma * 6;
   const shakeX = shakeMag > 0.1 ? Math.round((Math.random() - 0.5) * 2 * shakeMag) : 0;
   const shakeY = shakeMag > 0.1 ? Math.round((Math.random() - 0.5) * 2 * shakeMag) : 0;
-  const camX = Math.round(engine.cameraX) - shakeX;
+  const camX = Math.round(engine.cameraX - engine.cameraKickX) - shakeX;
 
   ctx.save();
   ctx.translate(0, shakeY);
@@ -208,7 +208,9 @@ export function renderGame(
           drawDetailedBoss(ctx, { ...engine.boss, x: engine.boss.cloneX }, camX, t, pal.accent, isBossSpeaking);
           ctx.restore();
         }
+        drawBossPhaseAura(ctx, engine, camX, t);
         drawDetailedBoss(ctx, engine.boss, camX, t, pal.accent, isBossSpeaking);
+        drawBossTelegraph(ctx, engine, camX, t);
 
         // Tactical prompts on Shir-e Jiyan for Fore-Hooves Counter [J] and Dodge Back-Bite [K]
         if (engine.level.playableHero === 'rakhsh' && engine.boss.state !== 'ko') {
@@ -294,6 +296,9 @@ export function renderGame(
       }
     }
 
+    drawGroundContactShadows(ctx, engine, camX);
+    drawAfterimages(ctx, engine, camX);
+
     if (engine.level.playableHero === 'rakhsh') {
       drawPlayableRakhsh(ctx, engine.player, camX, t);
     } else if (engine.level.mechanicId === 'oasis_spring') {
@@ -313,6 +318,7 @@ export function renderGame(
     }
     drawProjectiles(ctx, engine, camX, t);
     drawFloatingBarks(ctx, engine, camX, lang);
+    drawFloatingNumbers(ctx, engine, camX);
 
     // Khan II Blinding Pixel Heat Shimmer Veil when parched in the desert
     if (
@@ -348,7 +354,14 @@ export function renderGame(
     ctx.fillRect(sx, sy, pt.size, pt.size);
   }
 
-  // 9. BLASPHEMOUS-STYLE DARK CHIAROSCURO VIGNETTE & KHAN VII CAVERN GLOOM
+  // 8B. PER-KHAN ATMOSPHERIC LIGHTING & ENVIRONMENTAL MOTES
+  if (engine.state !== 'title') {
+    drawPerKhanAtmosphere(ctx, engine, camX, t);
+    drawForegroundParallax(ctx, engine, camX, t);
+    drawBossCinematicEffects(ctx, engine, camX, t);
+  }
+
+  // 9. BLASPHEMOUS-STYLE DARK CHIAROSCURO VIGNETTE, KHAN VII LANTERN & LOW-HP PULSE
   drawAtmosphericVignette(ctx, engine, camX);
 
   ctx.restore();
@@ -1273,6 +1286,84 @@ function drawProjectiles(ctx: CanvasRenderingContext2D, engine: GameEngine, camX
   }
 }
 
+function drawGroundContactShadows(
+  ctx: CanvasRenderingContext2D,
+  engine: GameEngine,
+  camX: number
+): void {
+  ctx.save();
+  ctx.fillStyle = 'rgba(4, 6, 12, 0.42)';
+  const drawShadow = (wx: number, wy: number, w: number, h: number) => {
+    const sx = Math.round(wx + w / 2 - camX);
+    if (sx < -40 || sx > VIRTUAL_WIDTH + 40) return;
+    const dist = Math.max(0, GROUND_Y - (wy + h));
+    if (dist > 95) return;
+    const scale = Math.max(0.35, 1 - dist / 110);
+    const rx = Math.round(w * 0.52 * scale);
+    const ry = Math.max(2, Math.round(3 * scale));
+    ctx.beginPath();
+    ctx.ellipse(sx, GROUND_Y - 1, rx, ry, 0, 0, Math.PI * 2);
+    ctx.fill();
+  };
+
+  drawShadow(engine.player.x, engine.player.y, engine.player.w, engine.player.h);
+  for (const e of engine.enemies) {
+    if (e.state === 'ko') continue;
+    drawShadow(e.x, e.y, e.w, e.h);
+  }
+  if (!engine.level.noBoss && engine.boss.state !== 'ko' && !engine.boss.stalkPhase) {
+    drawShadow(engine.boss.x, engine.boss.y, engine.boss.w, engine.boss.h);
+  }
+  ctx.restore();
+}
+
+function drawAfterimages(
+  ctx: CanvasRenderingContext2D,
+  engine: GameEngine,
+  camX: number
+): void {
+  ctx.save();
+  for (const g of engine.afterimages) {
+    if (!g.active) continue;
+    const sx = Math.round(g.x - camX);
+    if (sx < -40 || sx > VIRTUAL_WIDTH + 40) continue;
+    const alpha = Math.max(0, (1 - g.life / g.maxLife) * 0.42);
+    ctx.globalAlpha = alpha;
+    ctx.fillStyle = g.color;
+    // Crisp stylized hero silhouette trail
+    ctx.fillRect(sx + 3, Math.round(g.y + 4), Math.max(6, g.w - 6), Math.max(8, g.h - 6));
+    ctx.fillRect(sx + (g.facing === 1 ? -4 : g.w - 2), Math.round(g.y + 8), 6, Math.max(6, g.h - 14));
+  }
+  ctx.restore();
+}
+
+function drawFloatingNumbers(
+  ctx: CanvasRenderingContext2D,
+  engine: GameEngine,
+  camX: number
+): void {
+  ctx.save();
+  ctx.textAlign = 'center';
+  for (const fn of engine.floatingNumbers) {
+    if (!fn.active) continue;
+    const sx = Math.round(fn.x - camX);
+    if (sx < -20 || sx > VIRTUAL_WIDTH + 20) continue;
+    const sy = Math.round(fn.y);
+    const prog = fn.life / fn.maxLife;
+    const alpha = prog < 0.7 ? 1 : Math.max(0, (1 - prog) / 0.3);
+    const pop = prog < 0.14 ? 0.75 + (prog / 0.14) * 0.45 : 1;
+    const fontSize = Math.round(9 * fn.scale * pop);
+    ctx.globalAlpha = alpha;
+    ctx.font = `bold ${fontSize}px monospace`;
+    ctx.lineWidth = 2.5;
+    ctx.strokeStyle = fn.stroke;
+    ctx.strokeText(fn.text, sx, sy);
+    ctx.fillStyle = fn.color;
+    ctx.fillText(fn.text, sx, sy);
+  }
+  ctx.restore();
+}
+
 function drawFloatingBarks(
   ctx: CanvasRenderingContext2D,
   engine: GameEngine,
@@ -1305,6 +1396,166 @@ function drawFloatingBarks(
   ctx.restore();
 }
 
+function drawPerKhanAtmosphere(
+  ctx: CanvasRenderingContext2D,
+  engine: GameEngine,
+  camX: number,
+  t: number
+): void {
+  const khan = engine.level.khanNumber;
+  ctx.save();
+
+  if (khan === 0) {
+    // Prologue (Zabolestan): Warm golden morning sun-shafts & floating pollen motes
+    ctx.fillStyle = 'rgba(253, 224, 71, 0.045)';
+    for (let i = 0; i < 3; i++) {
+      const baseX = ((i * 190 - camX * 0.25) % (VIRTUAL_WIDTH + 140) + VIRTUAL_WIDTH + 140) % (VIRTUAL_WIDTH + 140) - 70;
+      ctx.beginPath();
+      ctx.moveTo(baseX, 0);
+      ctx.lineTo(baseX + 44, 0);
+      ctx.lineTo(baseX - 24, GROUND_Y);
+      ctx.lineTo(baseX - 66, GROUND_Y);
+      ctx.closePath();
+      ctx.fill();
+    }
+    for (let i = 0; i < 12; i++) {
+      const mx = ((i * 53 + t * (8 + (i % 3) * 3) - camX * 0.6) % VIRTUAL_WIDTH + VIRTUAL_WIDTH) % VIRTUAL_WIDTH;
+      const my = 46 + ((i * 29 + Math.sin(t * 1.6 + i) * 10) % (GROUND_Y - 62));
+      ctx.fillStyle = i % 2 === 0 ? 'rgba(254, 240, 138, 0.42)' : 'rgba(251, 191, 36, 0.30)';
+      ctx.fillRect(Math.round(mx), Math.round(my), 1, 1);
+    }
+  } else if (khan === 1) {
+    // Khan I (Lion's Reedbed): Silvery diagonal moonlight shafts & nocturnal fireflies
+    ctx.fillStyle = 'rgba(186, 230, 253, 0.045)';
+    for (let i = 0; i < 3; i++) {
+      const bx = ((i * 175 + 60 - camX * 0.2) % (VIRTUAL_WIDTH + 120) + VIRTUAL_WIDTH + 120) % (VIRTUAL_WIDTH + 120) - 60;
+      ctx.beginPath();
+      ctx.moveTo(bx, 0);
+      ctx.lineTo(bx + 36, 0);
+      ctx.lineTo(bx - 38, GROUND_Y);
+      ctx.lineTo(bx - 74, GROUND_Y);
+      ctx.closePath();
+      ctx.fill();
+    }
+    for (let i = 0; i < 14; i++) {
+      const pulse = 0.25 + 0.65 * Math.max(0, Math.sin(t * 2.8 + i * 1.7));
+      const fx = ((i * 47 + Math.sin(t * 0.9 + i) * 18 - camX * 0.75) % VIRTUAL_WIDTH + VIRTUAL_WIDTH) % VIRTUAL_WIDTH;
+      const fy = GROUND_Y - 14 - ((i * 23) % 92) + Math.cos(t * 1.4 + i) * 6;
+      ctx.fillStyle = `rgba(253, 224, 71, ${(pulse * 0.7).toFixed(2)})`;
+      ctx.fillRect(Math.round(fx), Math.round(fy), 2, 2);
+      ctx.fillStyle = `rgba(254, 249, 195, ${pulse.toFixed(2)})`;
+      ctx.fillRect(Math.round(fx), Math.round(fy), 1, 1);
+    }
+  } else if (khan === 2) {
+    // Khan II (Desert / Oasis): Blowing sand streaks or refreshing turquoise oasis mist
+    const atOasis = engine.khan2Phase.startsWith('oasis');
+    if (atOasis) {
+      for (let i = 0; i < 14; i++) {
+        const ox = ((i * 41 + Math.sin(t * 1.2 + i) * 14 - camX * 0.65) % VIRTUAL_WIDTH + VIRTUAL_WIDTH) % VIRTUAL_WIDTH;
+        const oy = GROUND_Y - 8 - ((t * 10 + i * 19) % 110);
+        ctx.fillStyle = i % 2 === 0 ? 'rgba(103, 232, 249, 0.45)' : 'rgba(167, 243, 208, 0.35)';
+        ctx.fillRect(Math.round(ox), Math.round(oy), 2, 1);
+      }
+    } else {
+      ctx.fillStyle = 'rgba(253, 224, 150, 0.16)';
+      for (let i = 0; i < 12; i++) {
+        const sx = VIRTUAL_WIDTH - (((t * (95 + (i % 4) * 28) + i * 71) % (VIRTUAL_WIDTH + 60)));
+        const sy = 56 + ((i * 31) % (GROUND_Y - 70));
+        ctx.fillRect(Math.round(sx), Math.round(sy), 14 + (i % 3) * 8, 1);
+      }
+    }
+  } else if (khan === 3) {
+    // Khan III (Fire-Dragon Gorge): Furnace underglow + rising volcanic ember sparks
+    const furnace = ctx.createLinearGradient(0, GROUND_Y - 52, 0, GROUND_Y);
+    furnace.addColorStop(0, 'rgba(234, 88, 12, 0)');
+    furnace.addColorStop(1, 'rgba(220, 38, 38, 0.14)');
+    ctx.fillStyle = furnace;
+    ctx.fillRect(0, GROUND_Y - 52, VIRTUAL_WIDTH, 52);
+    for (let i = 0; i < 18; i++) {
+      const ex = ((i * 37 + Math.sin(t * 2.1 + i) * 12 - camX * 0.85) % VIRTUAL_WIDTH + VIRTUAL_WIDTH) % VIRTUAL_WIDTH;
+      const ey = GROUND_Y - ((t * (22 + (i % 4) * 9) + i * 29) % 145);
+      ctx.fillStyle = i % 3 === 0 ? 'rgba(254, 240, 138, 0.72)' : 'rgba(249, 115, 22, 0.58)';
+      ctx.fillRect(Math.round(ex), Math.round(ey), i % 4 === 0 ? 2 : 1, i % 4 === 0 ? 2 : 1);
+    }
+  } else if (khan === 4) {
+    // Khan IV (Sorceress Pavilion): Floating turquoise & violet arcane motes
+    for (let i = 0; i < 16; i++) {
+      const mx = ((i * 43 + Math.sin(t * 1.4 + i * 1.3) * 16 - camX * 0.7) % VIRTUAL_WIDTH + VIRTUAL_WIDTH) % VIRTUAL_WIDTH;
+      const my = GROUND_Y - 12 - ((t * 11 + i * 27) % 140);
+      const pulse = 0.35 + 0.55 * Math.abs(Math.sin(t * 2.2 + i));
+      ctx.fillStyle =
+        i % 2 === 0
+          ? `rgba(192, 132, 252, ${(pulse * 0.55).toFixed(2)})`
+          : `rgba(45, 212, 191, ${(pulse * 0.55).toFixed(2)})`;
+      ctx.fillRect(Math.round(mx), Math.round(my), 2, 2);
+    }
+  } else if (khan === 5 || khan === 6) {
+    // Khans V & VI (Sunless March / Mount Espruz): Slanted storm wind & falling ash streaks
+    ctx.fillStyle = khan === 5 ? 'rgba(148, 163, 184, 0.14)' : 'rgba(248, 113, 113, 0.13)';
+    for (let i = 0; i < 14; i++) {
+      const wx = VIRTUAL_WIDTH - (((t * (115 + (i % 3) * 32) + i * 59) % (VIRTUAL_WIDTH + 60)));
+      const wy = ((t * 36 + i * 33) % (GROUND_Y - 10));
+      ctx.fillRect(Math.round(wx), Math.round(wy), 12, 1);
+      ctx.fillRect(Math.round(wx - 4), Math.round(wy + 1), 8, 1);
+    }
+  } else if (khan === 7) {
+    // Khan VII (Abyss of Div-e Sepid): Warm golden lantern halo around Rostam & drifting cold cavern dust
+    const px = Math.round(engine.player.x + engine.player.w / 2 - camX);
+    const py = Math.round(engine.player.y + engine.player.h * 0.45);
+    const flick = Math.sin(t * 11) * 3 + Math.cos(t * 7) * 2;
+    const lantern = ctx.createRadialGradient(px, py, 6, px, py, 74 + flick);
+    lantern.addColorStop(0, 'rgba(253, 224, 71, 0.17)');
+    lantern.addColorStop(0.55, 'rgba(217, 119, 6, 0.06)');
+    lantern.addColorStop(1, 'rgba(0, 0, 0, 0)');
+    ctx.fillStyle = lantern;
+    ctx.fillRect(px - 80, py - 80, 160, 160);
+    for (let i = 0; i < 12; i++) {
+      const dx = ((i * 51 + Math.sin(t * 0.8 + i) * 14 - camX * 0.8) % VIRTUAL_WIDTH + VIRTUAL_WIDTH) % VIRTUAL_WIDTH;
+      const dy = 38 + ((t * 6 + i * 29) % (GROUND_Y - 48));
+      ctx.fillStyle = 'rgba(226, 232, 240, 0.26)';
+      ctx.fillRect(Math.round(dx), Math.round(dy), 1, 1);
+    }
+  }
+
+  ctx.restore();
+}
+
+function drawForegroundParallax(
+  ctx: CanvasRenderingContext2D,
+  engine: GameEngine,
+  camX: number,
+  t: number
+): void {
+  // Subtle lower-edge foreground silhouette scrolling at 1.28x camera speed for 2.5D depth
+  const khan = engine.level.khanNumber;
+  const fgScroll = camX * 1.28;
+  ctx.save();
+  ctx.fillStyle = khan === 2 ? 'rgba(26, 15, 8, 0.55)' : 'rgba(5, 7, 13, 0.68)';
+
+  const stride = 76;
+  const firstIdx = Math.floor((fgScroll - 40) / stride);
+  const lastIdx = firstIdx + Math.ceil((VIRTUAL_WIDTH + 90) / stride);
+  for (let i = firstIdx; i <= lastIdx; i++) {
+    const sx = Math.round(i * stride - fgScroll);
+    const seed = Math.abs(i * 17 + khan * 31) % 5;
+    if (khan === 0 || khan === 1 || khan === 4) {
+      // Swaying foreground reed / grass silhouettes along very bottom margin
+      const sway = Math.round(Math.sin(t * 2.2 + i * 0.9) * 2);
+      const h = 10 + seed * 3;
+      ctx.fillRect(sx + sway, VIRTUAL_HEIGHT - h, 2, h);
+      ctx.fillRect(sx + 5 + sway, VIRTUAL_HEIGHT - Math.max(7, h - 3), 2, Math.max(7, h - 3));
+      ctx.fillRect(sx + 10, VIRTUAL_HEIGHT - 6, 3, 6);
+    } else {
+      // Low carved stone / jagged rock silhouettes along bottom margin
+      const rw = 16 + seed * 5;
+      const rh = 7 + (seed % 3) * 3;
+      ctx.fillRect(sx, VIRTUAL_HEIGHT - rh, rw, rh);
+      ctx.fillRect(sx + 3, VIRTUAL_HEIGHT - rh - 2, Math.max(6, rw - 7), 2);
+    }
+  }
+  ctx.restore();
+}
+
 function drawAtmosphericVignette(
   ctx: CanvasRenderingContext2D,
   engine: GameEngine,
@@ -1313,49 +1564,67 @@ function drawAtmosphericVignette(
   if (engine.state !== 'title' && engine.level.khanNumber === 7 && engine.player.mythicActiveTimer <= 0) {
     const px = Math.round(engine.player.x + engine.player.w / 2 - camX);
     const py = Math.round(engine.player.y + engine.player.h / 2);
-    const grad = ctx.createRadialGradient(px, py, 36, px, py, 160);
+    const grad = ctx.createRadialGradient(px, py, 38, px, py, 168);
     grad.addColorStop(0, 'rgba(7, 8, 13, 0)');
-    grad.addColorStop(1, 'rgba(7, 8, 13, 0.78)');
+    grad.addColorStop(0.65, 'rgba(7, 8, 13, 0.38)');
+    grad.addColorStop(1, 'rgba(5, 6, 11, 0.80)');
     ctx.fillStyle = grad;
     ctx.fillRect(0, 0, VIRTUAL_WIDTH, VIRTUAL_HEIGHT);
-    return;
-  }
+  } else {
+    // Scorching Desert Exposure Haze when Rostam leaves the Ram's Sanctuary Dome in Khan II
+    if (
+      engine.state !== 'title' &&
+      engine.level.mechanicId === 'oasis_spring' &&
+      !engine.isPlayerInRamSanctuary() &&
+      engine.player.desertHeat > 20
+    ) {
+      const heatAlpha = Math.min(0.45, (engine.player.desertHeat / 100) * 0.42);
+      const heatVig = ctx.createRadialGradient(
+        VIRTUAL_WIDTH * 0.5,
+        VIRTUAL_HEIGHT * 0.5,
+        110,
+        VIRTUAL_WIDTH * 0.5,
+        VIRTUAL_HEIGHT * 0.5,
+        280
+      );
+      heatVig.addColorStop(0, 'rgba(234, 88, 12, 0)');
+      heatVig.addColorStop(1, `rgba(220, 58, 18, ${heatAlpha.toFixed(2)})`);
+      ctx.fillStyle = heatVig;
+      ctx.fillRect(0, 0, VIRTUAL_WIDTH, VIRTUAL_HEIGHT);
+    }
 
-  // Scorching Desert Exposure Haze when Rostam leaves the Ram's Sanctuary Dome in Khan II
-  if (
-    engine.state !== 'title' &&
-    engine.level.mechanicId === 'oasis_spring' &&
-    !engine.isPlayerInRamSanctuary() &&
-    engine.player.desertHeat > 20
-  ) {
-    const heatAlpha = Math.min(0.45, (engine.player.desertHeat / 100) * 0.42);
-    const heatVig = ctx.createRadialGradient(
+    // Subtle dark gothic perimeter chiaroscuro vignette across all scenes
+    const vig = ctx.createRadialGradient(
+      VIRTUAL_WIDTH * 0.55,
+      VIRTUAL_HEIGHT * 0.55,
+      130,
       VIRTUAL_WIDTH * 0.5,
       VIRTUAL_HEIGHT * 0.5,
-      110,
-      VIRTUAL_WIDTH * 0.5,
-      VIRTUAL_HEIGHT * 0.5,
-      280
+      310
     );
-    heatVig.addColorStop(0, 'rgba(234, 88, 12, 0)');
-    heatVig.addColorStop(1, `rgba(220, 58, 18, ${heatAlpha.toFixed(2)})`);
-    ctx.fillStyle = heatVig;
+    vig.addColorStop(0, 'rgba(7, 8, 13, 0)');
+    vig.addColorStop(1, 'rgba(4, 5, 10, 0.50)');
+    ctx.fillStyle = vig;
     ctx.fillRect(0, 0, VIRTUAL_WIDTH, VIRTUAL_HEIGHT);
   }
 
-  // Subtle dark gothic perimeter chiaroscuro vignette across all scenes
-  const vig = ctx.createRadialGradient(
-    VIRTUAL_WIDTH * 0.55,
-    VIRTUAL_HEIGHT * 0.55,
-    130,
-    VIRTUAL_WIDTH * 0.5,
-    VIRTUAL_HEIGHT * 0.5,
-    310
-  );
-  vig.addColorStop(0, 'rgba(7, 8, 13, 0)');
-  vig.addColorStop(1, 'rgba(4, 5, 10, 0.52)');
-  ctx.fillStyle = vig;
-  ctx.fillRect(0, 0, VIRTUAL_WIDTH, VIRTUAL_HEIGHT);
+  // Low-HP crimson heartbeat perimeter pulse when Rostam / Rakhsh is critically wounded
+  if (engine.state === 'playing' && engine.player.hp > 0 && engine.player.hp <= Math.max(1, Math.floor(engine.player.maxHp * 0.25))) {
+    const beat = 0.5 + 0.5 * Math.sin(engine.worldTime * 6.5);
+    const pulseAlpha = 0.14 + beat * 0.18;
+    const lowHpGrad = ctx.createRadialGradient(
+      VIRTUAL_WIDTH * 0.5,
+      VIRTUAL_HEIGHT * 0.5,
+      115,
+      VIRTUAL_WIDTH * 0.5,
+      VIRTUAL_HEIGHT * 0.5,
+      270
+    );
+    lowHpGrad.addColorStop(0, 'rgba(185, 28, 28, 0)');
+    lowHpGrad.addColorStop(1, `rgba(185, 28, 28, ${pulseAlpha.toFixed(2)})`);
+    ctx.fillStyle = lowHpGrad;
+    ctx.fillRect(0, 0, VIRTUAL_WIDTH, VIRTUAL_HEIGHT);
+  }
 }
 
 function drawTitleMiniatureScene(ctx: CanvasRenderingContext2D, t: number): void {
@@ -1432,3 +1701,222 @@ function drawManuscriptBorder(
     ctx.fillRect(cx, cy, 2, 6);
   }
 }
+
+function drawBossPhaseAura(
+  ctx: CanvasRenderingContext2D,
+  engine: GameEngine,
+  camX: number,
+  t: number
+): void {
+  const b = engine.boss;
+  if (b.state === 'ko' || b.stalkPhase || b.phase !== 2) return;
+  const cx = Math.round(b.x + b.w / 2 - camX);
+  const cy = Math.round(b.y + b.h * 0.54);
+  if (cx < -90 || cx > VIRTUAL_WIDTH + 90) return;
+
+  const pulse = 0.72 + Math.sin(t * 7.5) * 0.28;
+  const shiftBoost = Math.min(1, (b.phaseShiftTimer ?? 0) * 1.4);
+  const radius = Math.max(b.w, b.h) * (0.72 + shiftBoost * 0.35);
+
+  ctx.save();
+  const grad = ctx.createRadialGradient(cx, cy, 4, cx, cy, radius);
+  grad.addColorStop(0, `rgba(239, 68, 68, ${(0.24 * pulse + shiftBoost * 0.24).toFixed(3)})`);
+  grad.addColorStop(0.55, `rgba(212, 162, 67, ${(0.12 * pulse + shiftBoost * 0.14).toFixed(3)})`);
+  grad.addColorStop(1, 'rgba(0, 0, 0, 0)');
+  ctx.fillStyle = grad;
+  ctx.beginPath();
+  ctx.arc(cx, cy, radius, 0, Math.PI * 2);
+  ctx.fill();
+
+  // Rising crimson-gold ember wisps around an enraged Phase-2 boss
+  for (let i = 0; i < 4; i++) {
+    const phase = (t * 1.8 + i * 0.25) % 1;
+    const wx = cx + Math.round(Math.sin(t * 5 + i * 2.1) * (b.w * 0.42));
+    const wy = Math.round(b.y + b.h - phase * (b.h * 1.08));
+    ctx.fillStyle = i % 2 === 0
+      ? `rgba(248, 113, 113, ${((1 - phase) * 0.65).toFixed(2)})`
+      : `rgba(250, 204, 21, ${((1 - phase) * 0.55).toFixed(2)})`;
+    ctx.fillRect(wx, wy, 2, 3);
+  }
+  ctx.restore();
+}
+
+function drawBossTelegraph(
+  ctx: CanvasRenderingContext2D,
+  engine: GameEngine,
+  camX: number,
+  t: number
+): void {
+  const b = engine.boss;
+  if (b.state !== 'windup' || b.stalkPhase) return;
+
+  const maxT = Math.max(0.2, b.windupMaxTimer ?? 0.48);
+  const progress = Math.max(0, Math.min(1, 1 - b.stateTimer / maxT));
+  const imminent = progress > 0.74;
+  const cx = Math.round(b.x + b.w / 2 - camX);
+  const pat = b.attackPattern;
+
+  ctx.save();
+
+  // 1. Ground danger-zone indicator (reads cleanly on mobile screens so players can time dodges)
+  if (pat === 2) {
+    // Targeted slam / veil strike / arcane impact zone centered on b.targetX
+    const tx = Math.round(b.targetX - camX);
+    if (tx > -80 && tx < VIRTUAL_WIDTH + 80) {
+      const halfW = 42;
+      const fillW = Math.round(halfW * 2 * progress);
+      ctx.fillStyle = imminent ? 'rgba(244, 63, 94, 0.34)' : 'rgba(220, 38, 38, 0.18)';
+      ctx.fillRect(tx - halfW, GROUND_Y - 5, halfW * 2, 5);
+      ctx.fillStyle = imminent ? 'rgba(254, 240, 138, 0.78)' : 'rgba(244, 63, 94, 0.52)';
+      ctx.fillRect(tx - Math.round(fillW / 2), GROUND_Y - 3, fillW, 3);
+      ctx.strokeStyle = imminent ? '#fef08a' : '#f43f5e';
+      ctx.lineWidth = 1;
+      ctx.strokeRect(tx - halfW + 0.5, GROUND_Y - 5.5, halfW * 2 - 1, 5);
+    }
+  } else {
+    // Directional lunge / cleave lane extending in boss facing direction
+    const laneLen = pat === 0 ? 132 : 104;
+    const startX = b.facing > 0 ? Math.round(b.x + b.w - 6 - camX) : Math.round(b.x + 6 - camX - laneLen);
+    const fillLen = Math.round(laneLen * progress);
+    const fillX = b.facing > 0 ? startX : startX + (laneLen - fillLen);
+
+    ctx.fillStyle = imminent ? 'rgba(244, 63, 94, 0.28)' : 'rgba(220, 38, 38, 0.15)';
+    ctx.fillRect(startX, GROUND_Y - 5, laneLen, 5);
+    ctx.fillStyle = imminent ? 'rgba(253, 224, 71, 0.72)' : 'rgba(244, 63, 94, 0.48)';
+    ctx.fillRect(fillX, GROUND_Y - 3, fillLen, 3);
+
+    // Subtle directional chevrons along the danger lane
+    ctx.fillStyle = imminent ? '#fef08a' : 'rgba(253, 164, 175, 0.85)';
+    for (let step = 18; step < laneLen - 12; step += 28) {
+      const chX = b.facing > 0 ? startX + step : startX + laneLen - step;
+      ctx.fillRect(chX, GROUND_Y - 4, 2, 1);
+      ctx.fillRect(chX + b.facing * 2, GROUND_Y - 3, 2, 1);
+      ctx.fillRect(chX, GROUND_Y - 2, 2, 1);
+    }
+  }
+
+  // 2. Crisp Pre-Attack Danger Glint ('!') above boss head/shoulder
+  const offsetAbove = engine.level.playableHero === 'rakhsh' ? 28 : 15;
+  const gx = cx;
+  const gy = Math.round(b.y - offsetAbove - progress * 3);
+  if (gx > -24 && gx < VIRTUAL_WIDTH + 24) {
+    const ray = Math.round(6 + progress * 9 + (imminent ? Math.sin(t * 40) * 2 : 0));
+    const glintColor = imminent ? '#fef08a' : '#f43f5e';
+
+    // 4-pointed star flare behind badge
+    ctx.fillStyle = imminent ? 'rgba(254, 240, 138, 0.92)' : 'rgba(244, 63, 94, 0.78)';
+    ctx.fillRect(gx - ray, gy, ray * 2 + 1, 1);
+    ctx.fillRect(gx, gy - Math.round(ray * 0.75), 1, Math.round(ray * 1.5) + 1);
+
+    // Obsidian diamond frame with crimson/gold rim & crisp '!'
+    ctx.translate(gx, gy);
+    ctx.rotate(Math.PI / 4);
+    ctx.fillStyle = 'rgba(12, 8, 12, 0.9)';
+    ctx.fillRect(-5, -5, 10, 10);
+    ctx.strokeStyle = glintColor;
+    ctx.lineWidth = 1.2;
+    ctx.strokeRect(-5, -5, 10, 10);
+    ctx.rotate(-Math.PI / 4);
+
+    ctx.fillStyle = imminent ? '#fef08a' : '#fda4af';
+    ctx.fillRect(-1, -4, 2, 5);
+    ctx.fillRect(-1, 2, 2, 2);
+  }
+
+  ctx.restore();
+}
+
+function drawBossCinematicEffects(
+  ctx: CanvasRenderingContext2D,
+  engine: GameEngine,
+  camX: number,
+  t: number
+): void {
+  // 1. Phase-2 Awakening Shockwave Ring + Fury Pillar
+  if (engine.bossPhaseWaveTimer > 0) {
+    const p = 1 - Math.max(0, Math.min(1, engine.bossPhaseWaveTimer / 0.75));
+    const sx = Math.round(engine.bossPhaseWaveX - camX);
+    const sy = Math.round(engine.bossPhaseWaveY);
+    const alpha = (1 - p) * 0.85;
+
+    ctx.save();
+    // Brief vertical crimson-gold fury pillar
+    const pillarW = Math.round((1 - p) * 44);
+    if (pillarW > 2) {
+      const colGrad = ctx.createLinearGradient(sx, 0, sx, GROUND_Y);
+      colGrad.addColorStop(0, 'rgba(220, 38, 38, 0)');
+      colGrad.addColorStop(0.5, `rgba(239, 68, 68, ${(alpha * 0.38).toFixed(3)})`);
+      colGrad.addColorStop(1, `rgba(250, 204, 21, ${(alpha * 0.45).toFixed(3)})`);
+      ctx.fillStyle = colGrad;
+      ctx.fillRect(sx - Math.round(pillarW / 2), 0, pillarW, GROUND_Y);
+    }
+
+    // Expanding crimson outer shockwave + gold inner shockwave
+    const outerR = 14 + p * 128;
+    const innerR = 8 + p * 92;
+    ctx.strokeStyle = `rgba(244, 63, 94, ${alpha.toFixed(3)})`;
+    ctx.lineWidth = Math.max(1, (1 - p) * 3.5);
+    ctx.beginPath();
+    ctx.arc(sx, sy, outerR, 0, Math.PI * 2);
+    ctx.stroke();
+
+    ctx.strokeStyle = `rgba(250, 204, 21, ${(alpha * 0.85).toFixed(3)})`;
+    ctx.lineWidth = Math.max(1, (1 - p) * 2);
+    ctx.beginPath();
+    ctx.arc(sx, sy, innerR, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.restore();
+  }
+
+  // 2. Dramatic Boss KO Golden Climax Flash & Sunburst
+  if (engine.bossKoFlashTimer > 0) {
+    const p = 1 - Math.max(0, Math.min(1, engine.bossKoFlashTimer / 0.78));
+    const fade = Math.pow(1 - p, 1.35);
+    const kx = Math.round(engine.bossKoX - camX);
+    const ky = Math.round(engine.bossKoY);
+
+    ctx.save();
+
+    // Brief warm golden-ivory impact flash wash (first ~35% of KO burst)
+    if (p < 0.45) {
+      const wash = (1 - p / 0.45) * 0.34;
+      ctx.fillStyle = `rgba(254, 243, 199, ${wash.toFixed(3)})`;
+      ctx.fillRect(0, 0, VIRTUAL_WIDTH, VIRTUAL_HEIGHT);
+    }
+
+    // Rotating golden sun-burst rays radiating from the fallen boss
+    ctx.save();
+    ctx.translate(kx, ky);
+    const rayCount = 8;
+    const rayLen = 42 + p * 145;
+    for (let i = 0; i < rayCount; i++) {
+      const angle = (i / rayCount) * Math.PI * 2 + t * 0.55;
+      ctx.save();
+      ctx.rotate(angle);
+      const rGrad = ctx.createLinearGradient(0, 0, rayLen, 0);
+      rGrad.addColorStop(0, `rgba(254, 240, 138, ${(fade * 0.65).toFixed(3)})`);
+      rGrad.addColorStop(0.55, `rgba(212, 162, 67, ${(fade * 0.32).toFixed(3)})`);
+      rGrad.addColorStop(1, 'rgba(212, 162, 67, 0)');
+      ctx.fillStyle = rGrad;
+      ctx.beginPath();
+      ctx.moveTo(0, -1.5);
+      ctx.lineTo(rayLen, -7);
+      ctx.lineTo(rayLen, 7);
+      ctx.lineTo(0, 1.5);
+      ctx.closePath();
+      ctx.fill();
+      ctx.restore();
+    }
+    ctx.restore();
+
+    // Expanding Persian-gold victory shockwave halo
+    ctx.strokeStyle = `rgba(253, 224, 71, ${(fade * 0.9).toFixed(3)})`;
+    ctx.lineWidth = Math.max(1, fade * 4);
+    ctx.beginPath();
+    ctx.arc(kx, ky, 16 + p * 165, 0, Math.PI * 2);
+    ctx.stroke();
+
+    ctx.restore();
+  }
+}
+

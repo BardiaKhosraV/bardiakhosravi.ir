@@ -5,6 +5,7 @@ import { UiLang, TouchAction, ViewportInfo } from './hud/types';
 import { TitleScreen } from './hud/TitleScreen';
 import { TopHudBar } from './hud/TopHudBar';
 import { DialogueOverlay } from './hud/DialogueOverlay';
+import { KhanBanner } from './hud/KhanBanner';
 import { BossBar } from './hud/BossBar';
 import { TouchLeftDpad, TouchRightActionPad } from './hud/TouchControls';
 import { RelicAltarModal } from './hud/RelicAltarModal';
@@ -17,6 +18,8 @@ export type { UiLang, TouchAction };
 interface GameHudProps {
   hud: HudSnapshot;
   muted: boolean;
+  musicVolume: number;
+  sfxVolume: number;
   lang: UiLang;
   hapticsEnabled: boolean;
   hapticsSupported: boolean;
@@ -29,6 +32,8 @@ interface GameHudProps {
   onRestart: () => void;
   onReturnTitle: () => void;
   onToggleMute: () => void;
+  onSetMusicVolume: (v: number) => void;
+  onSetSfxVolume: (v: number) => void;
   onToggleHaptics: () => void;
   onToggleLang: () => void;
   onTouchControl?: (action: TouchAction, pressed: boolean) => void;
@@ -58,6 +63,8 @@ function getViewportInfo(): ViewportInfo {
 export const GameHud: React.FC<GameHudProps> = ({
   hud,
   muted,
+  musicVolume,
+  sfxVolume,
   lang,
   hapticsEnabled,
   hapticsSupported,
@@ -70,6 +77,8 @@ export const GameHud: React.FC<GameHudProps> = ({
   onRestart,
   onReturnTitle,
   onToggleMute,
+  onSetMusicVolume,
+  onSetSfxVolume,
   onToggleHaptics,
   onToggleLang,
   onTouchControl,
@@ -196,16 +205,10 @@ export const GameHud: React.FC<GameHudProps> = ({
               onPauseToggle={onPauseToggle}
             />
 
-            {hud.activeDialogue && hud.pendingRelicChoices.length === 0 && (
-              <DialogueOverlay
-                dialogue={hud.activeDialogue}
-                lang={lang}
-                onDismiss={onDismissDialogue}
-              />
-            )}
+
           </div>
 
-          <div dir="ltr" className="relative w-full flex items-end justify-between gap-2 pointer-events-none select-none">
+          <div dir="ltr" className="relative z-[25] w-full flex items-end justify-between gap-2 pointer-events-none select-none">
             {showTouchPads && onTouchControl ? (
               <TouchLeftDpad lang={lang} onTouchControl={onTouchControl} />
             ) : (
@@ -216,6 +219,7 @@ export const GameHud: React.FC<GameHudProps> = ({
               {hud.bossActive && (
                 <BossBar
                   lang={lang}
+                  bossId={hud.bossId}
                   persianName={currentLevel.boss.persianName}
                   bossName={hud.bossName}
                   mechanicId={currentLevel.mechanicId}
@@ -223,6 +227,8 @@ export const GameHud: React.FC<GameHudProps> = ({
                   bossGhostHp={hud.bossGhostHp}
                   bossMaxHp={hud.bossMaxHp}
                   bossVeiled={hud.bossVeiled}
+                  bossPhase={hud.bossPhase}
+                  bossTelegraphing={hud.bossTelegraphing}
                 />
               )}
             </div>
@@ -232,12 +238,39 @@ export const GameHud: React.FC<GameHudProps> = ({
                 lang={lang}
                 flasks={hud.flasks}
                 spiritReady={hud.spirit >= 28}
+                dodgeReady={hud.dodgeReady}
+                dodgeCooldownRatio={hud.dodgeCooldownRatio}
                 onTouchControl={onTouchControl}
               />
             ) : (
               <div className="w-1" />
             )}
           </div>
+
+          {hud.state === 'playing' && hud.pendingRelicChoices.length === 0 && (
+            <KhanBanner
+              currentLevel={currentLevel}
+              khanIndex={hud.khanIndex}
+              mechanicBanner={hud.mechanicBanner}
+              mechanicBannerTimer={hud.mechanicBannerTimer}
+              lang={lang}
+              isShort={viewport.isShort}
+            />
+          )}
+
+          {hud.state === 'playing' && hud.pendingRelicChoices.length === 0 && (
+            <DialogueOverlay
+              dialogue={hud.activeDialogue}
+              dialogueDuration={hud.dialogueDuration}
+              dialogueRemaining={hud.dialogueRemaining}
+              lang={lang}
+              isTouch={viewport.isTouch}
+              isShort={viewport.isShort}
+              bossActive={hud.bossActive}
+              playableHero={hud.playableHero}
+              onDismiss={onDismissDialogue}
+            />
+          )}
         </>
       )}
 
@@ -257,8 +290,13 @@ export const GameHud: React.FC<GameHudProps> = ({
           currentLevel={currentLevel}
           score={hud.score}
           runSeed={hud.runSeed}
+          muted={muted}
+          musicVolume={musicVolume}
+          sfxVolume={sfxVolume}
           hapticsEnabled={hapticsEnabled}
           hapticsSupported={hapticsSupported}
+          onSetMusicVolume={onSetMusicVolume}
+          onSetSfxVolume={onSetSfxVolume}
           onResume={onResume}
           onToggleHaptics={onToggleHaptics}
           onRestart={onRestart}

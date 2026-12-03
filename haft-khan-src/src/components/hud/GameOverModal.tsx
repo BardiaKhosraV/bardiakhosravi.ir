@@ -1,6 +1,7 @@
 import React from 'react';
 import { DialogueEntry, HudSnapshot, LevelDef } from '../../game/types';
 import { UiLang } from './types';
+import { resolveUiAsset } from './portraits';
 
 interface GameOverModalProps {
   lang: UiLang;
@@ -29,22 +30,48 @@ export const GameOverModal: React.FC<GameOverModalProps> = React.memo(({
 }) => {
   const isFa = lang === 'fa';
   const isVictory = outcome === 'campaign_victory';
+  const isNewBest = score > 0 && score >= bestScore;
+  const cornerSrc = resolveUiAsset('dialogue-corner.webp');
+  const emblemSrc = resolveUiAsset(isVictory ? 'simorgh-emblem.webp' : 'khan-crest.webp');
 
   return (
     <div
       role="dialog"
       aria-modal="true"
       aria-labelledby="outcome-modal-title"
-      className="fixed inset-0 flex items-center justify-center bg-[#05060a]/88 pointer-events-auto z-20 p-3"
+      className="modal-backdrop-enter fixed inset-0 flex items-center justify-center bg-[#04050a]/90 pointer-events-auto z-20 p-3"
     >
       <div
         dir={isFa ? 'rtl' : 'ltr'}
-        className="w-full max-w-md max-h-[calc(100dvh-1.5rem)] overflow-y-auto bg-[#090b12] border border-[#d4a243] p-4 sm:p-6 shadow-[0_20px_60px_rgba(0,0,0,0.95)] text-center"
+        className={`modal-panel-enter relative w-full max-w-md max-h-[calc(100dvh-1.5rem)] overflow-y-auto bg-[#080a12] border p-4 sm:p-6 shadow-[0_24px_65px_rgba(0,0,0,0.96)] text-center ${
+          isVictory ? 'border-[#eab64d]' : 'border-[#d4a243]/80'
+        }`}
+        style={{
+          backgroundImage: isVictory
+            ? 'radial-gradient(ellipse at 50% 0%, rgba(234,182,77,0.18) 0%, rgba(14,17,28,0.96) 52%, rgba(7,9,15,0.99) 100%)'
+            : 'radial-gradient(ellipse at 50% 0%, rgba(185,28,28,0.16) 0%, rgba(12,13,22,0.96) 52%, rgba(7,8,14,0.99) 100%)',
+        }}
       >
-        <div
-          className={`text-xs font-bold text-[#d4a243] mb-1 ${
-            isFa ? 'font-persian-ui' : 'tracking-[0.2em] uppercase'
+        <img src={cornerSrc} alt="" draggable={false} className="pointer-events-none absolute top-0 left-0 w-7 h-7 opacity-80 select-none" />
+        <img src={cornerSrc} alt="" draggable={false} className="pointer-events-none absolute top-0 right-0 w-7 h-7 opacity-80 select-none -scale-x-100" />
+        <img src={cornerSrc} alt="" draggable={false} className="pointer-events-none absolute bottom-0 left-0 w-7 h-7 opacity-70 select-none -scale-y-100" />
+        <img src={cornerSrc} alt="" draggable={false} className="pointer-events-none absolute bottom-0 right-0 w-7 h-7 opacity-70 select-none -scale-x-100 -scale-y-100" />
+
+        <img
+          src={emblemSrc}
+          alt=""
+          draggable={false}
+          className={`mx-auto object-contain select-none mb-1.5 ${
+            isVictory
+              ? 'w-16 h-16 sm:w-20 sm:h-20 drop-shadow-[0_0_18px_rgba(234,182,77,0.5)]'
+              : 'w-40 sm:w-48 h-7 opacity-90'
           }`}
+        />
+
+        <div
+          className={`text-[11px] sm:text-xs font-bold mb-1 ${
+            isVictory ? 'text-[#fde047]' : 'text-[#d4a243]'
+          } ${isFa ? 'font-persian-ui' : 'tracking-[0.2em] uppercase'}`}
         >
           {isVictory
             ? isFa ? 'پیروزی بر هفت‌خوان مازندران' : 'Seven Trials Conquered'
@@ -57,8 +84,8 @@ export const GameOverModal: React.FC<GameOverModalProps> = React.memo(({
 
         <h2
           id="outcome-modal-title"
-          className={`text-xl sm:text-2xl font-bold mb-2 sm:mb-3 ${
-            isVictory ? 'text-[#f8ecd1]' : 'text-[#ef4444]'
+          className={`text-lg sm:text-2xl font-bold mb-1.5 sm:mb-2.5 ${
+            isVictory ? 'text-[#fbf1da]' : 'text-[#f87171]'
           } ${isFa ? 'font-shahnameh' : 'font-display'}`}
         >
           {isVictory
@@ -69,7 +96,7 @@ export const GameOverModal: React.FC<GameOverModalProps> = React.memo(({
         <p
           className={
             isFa
-              ? 'font-shahnameh text-sm sm:text-base text-[#e6dcc6] mb-2 sm:mb-3'
+              ? 'font-shahnameh text-xs sm:text-base text-[#e6dcc6] mb-2 sm:mb-3'
               : 'italic text-xs sm:text-sm text-[#e6dcc6] mb-2 sm:mb-3'
           }
         >
@@ -77,13 +104,14 @@ export const GameOverModal: React.FC<GameOverModalProps> = React.memo(({
             ? `${currentLevel.persianVictoryMesra1} ❖ ${currentLevel.persianVictoryMesra2}`
             : currentLevel.couplet}
         </p>
+
         {isVictory && activeDialogue && (
-          <p className="text-xs text-[#d4a243]/95 bg-[#05060b]/75 border-y border-[#d4a243]/35 px-3 py-1.5 mb-3 sm:mb-5">
+          <p className="text-xs text-[#d4a243]/95 bg-[#05060b]/75 border-y border-[#d4a243]/35 px-3 py-1.5 mb-3 sm:mb-4">
             {isFa ? activeDialogue.persianText : `“${activeDialogue.text}”`}
           </p>
         )}
 
-        <div className="grid grid-cols-3 gap-2 mb-4 sm:mb-6 bg-[#06070c] border border-[#d4a243]/35 p-2.5 sm:p-3">
+        <div className="grid grid-cols-3 gap-2 mb-4 sm:mb-5 bg-[#05060c]/85 border border-[#d4a243]/35 p-2.5 sm:p-3">
           <div>
             <div className={`text-[10px] text-[#94a3b8] ${isFa ? 'font-persian-ui' : 'uppercase tracking-wider'}`}>
               {isFa ? 'خوان' : 'Trial'}
@@ -98,7 +126,7 @@ export const GameOverModal: React.FC<GameOverModalProps> = React.memo(({
                 : `Khan ${currentLevel.khanNumber}/7`}
             </div>
           </div>
-          <div>
+          <div className="border-x border-[#d4a243]/20">
             <div className={`text-[10px] text-[#94a3b8] ${isFa ? 'font-persian-ui' : 'uppercase tracking-wider'}`}>
               {isFa ? 'دشمن / یادگار' : 'Slain / Relics'}
             </div>
@@ -107,12 +135,17 @@ export const GameOverModal: React.FC<GameOverModalProps> = React.memo(({
             </div>
           </div>
           <div>
-            <div className={`text-[10px] text-[#94a3b8] ${isFa ? 'font-persian-ui' : 'uppercase tracking-wider'}`}>
-              {isFa ? 'امتیاز / رکورد' : 'Score / Best'}
+            <div className={`text-[10px] text-[#94a3b8] flex items-center justify-center gap-1 ${isFa ? 'font-persian-ui' : 'uppercase tracking-wider'}`}>
+              <span>{isFa ? 'امتیاز / رکورد' : 'Score / Best'}</span>
             </div>
             <div className="text-sm sm:text-base font-mono-num font-bold text-[#67e8f9]">
               {score} / {bestScore}
             </div>
+            {isNewBest && (
+              <span className="inline-block mt-0.5 px-1.5 py-[1px] text-[8px] font-bold bg-[#d4a243]/25 border border-[#fde047]/70 text-[#fef08a] rounded-[2px]">
+                {isFa ? 'رکورد تازه!' : 'NEW BEST'}
+              </span>
+            )}
           </div>
         </div>
 
@@ -121,7 +154,7 @@ export const GameOverModal: React.FC<GameOverModalProps> = React.memo(({
             type="button"
             data-start="true"
             onClick={onStartRun}
-            className={`w-full py-2.5 sm:py-3 px-4 bg-[#d4a243] hover:bg-[#eab64d] text-[#07080d] font-bold text-sm cursor-pointer ${
+            className={`w-full py-2.5 sm:py-3 px-4 bg-gradient-to-b from-[#e0b252] to-[#c4902c] hover:from-[#ecc165] hover:to-[#d4a243] text-[#07080d] font-bold text-sm transition-all active:scale-[0.98] cursor-pointer shadow-[0_4px_16px_rgba(212,162,67,0.3)] ${
               isFa ? 'font-shahnameh text-base' : 'font-display tracking-wider uppercase'
             }`}
           >
@@ -131,7 +164,7 @@ export const GameOverModal: React.FC<GameOverModalProps> = React.memo(({
           <button
             type="button"
             onClick={onReturnTitle}
-            className="w-full py-2 sm:py-2.5 px-4 bg-transparent hover:bg-[#121622] text-[#94a3b8] font-semibold text-sm cursor-pointer"
+            className="w-full py-2 sm:py-2.5 px-4 bg-transparent hover:bg-[#111522] text-[#94a3b8] hover:text-[#e2e8f0] font-semibold text-sm transition-colors cursor-pointer"
           >
             {isFa ? 'صفحه نخست' : 'Title Screen'}
           </button>

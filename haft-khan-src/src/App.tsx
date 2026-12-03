@@ -60,6 +60,9 @@ function hasHudChanged(a: HudSnapshot, b: HudSnapshot): boolean {
     Math.round(a.bossGhostHp * 10) !== Math.round(b.bossGhostHp * 10) ||
     a.bossVeiled !== b.bossVeiled ||
     a.activeDialogue !== b.activeDialogue ||
+    a.dialogueDuration !== b.dialogueDuration ||
+    (a.activeDialogue !== null &&
+      Math.round(a.dialogueRemaining * 10) !== Math.round(b.dialogueRemaining * 10)) ||
     a.pendingRelicChoices.length !== b.pendingRelicChoices.length ||
     a.relics.length !== b.relics.length ||
     a.khan2Phase !== b.khan2Phase ||
@@ -69,7 +72,14 @@ function hasHudChanged(a: HudSnapshot, b: HudSnapshot): boolean {
     a.slumberHp !== b.slumberHp ||
     a.ramActive !== b.ramActive ||
     a.ramInSanctuary !== b.ramInSanctuary ||
-    a.playableHero !== b.playableHero
+    a.playableHero !== b.playableHero ||
+    a.dodgeReady !== b.dodgeReady ||
+    Math.round(a.dodgeCooldownRatio * 12) !== Math.round(b.dodgeCooldownRatio * 12) ||
+    a.comboCount !== b.comboCount ||
+    a.bossPhase !== b.bossPhase ||
+    a.bossTelegraphing !== b.bossTelegraphing ||
+    a.mechanicBanner !== b.mechanicBanner ||
+    (a.mechanicBanner !== null && (a.mechanicBannerTimer > 2.0) !== (b.mechanicBannerTimer > 2.0))
   );
 }
 
@@ -86,6 +96,8 @@ export default function App() {
   });
 
   const [muted, setMuted] = useState<boolean>(() => soundEngine.muted);
+  const [musicVolume, setMusicVolume] = useState<number>(() => soundEngine.getMusicVolume());
+  const [sfxVolume, setSfxVolume] = useState<number>(() => soundEngine.getSfxVolume());
   const [hapticsEnabled, setHapticsEnabled] = useState<boolean>(() => hapticsEngine.isEnabled());
   const hapticsSupported = hapticsEngine.isSupported();
   const [assetProgress, setAssetProgress] = useState<AssetLoadProgress>(() => getAssetLoadProgress());
@@ -195,6 +207,20 @@ export default function App() {
     setMuted(nextMuted);
   }, []);
 
+  const handleSetMusicVolume = useCallback((vol: number) => {
+    if (soundEngine.muted && vol > 0) {
+      setMuted(soundEngine.toggleMute());
+    }
+    setMusicVolume(soundEngine.setMusicVolume(vol));
+  }, []);
+
+  const handleSetSfxVolume = useCallback((vol: number) => {
+    if (soundEngine.muted && vol > 0) {
+      setMuted(soundEngine.toggleMute());
+    }
+    setSfxVolume(soundEngine.setSfxVolume(vol));
+  }, []);
+
   const handleToggleHaptics = useCallback(() => {
     const nextEnabled = hapticsEngine.toggle();
     setHapticsEnabled(nextEnabled);
@@ -231,7 +257,6 @@ export default function App() {
       } else {
         const heldMs = performance.now() - touchJumpDownAtRef.current;
         keysHeldRef.current.delete('Space');
-        // Quick mobile taps (< 115ms) execute a full jump instead of a stunted micro-hop
         if (heldMs >= 115) {
           jumpJustReleasedRef.current = true;
         }
@@ -529,6 +554,8 @@ export default function App() {
       <GameHud
         hud={hud}
         muted={muted}
+        musicVolume={musicVolume}
+        sfxVolume={sfxVolume}
         lang={lang}
         hapticsEnabled={hapticsEnabled}
         hapticsSupported={hapticsSupported}
@@ -541,6 +568,8 @@ export default function App() {
         onRestart={handleRestart}
         onReturnTitle={handleReturnTitle}
         onToggleMute={handleToggleMute}
+        onSetMusicVolume={handleSetMusicVolume}
+        onSetSfxVolume={handleSetSfxVolume}
         onToggleHaptics={handleToggleHaptics}
         onToggleLang={handleToggleLang}
         onTouchControl={handleTouchControl}

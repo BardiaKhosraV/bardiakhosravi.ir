@@ -2,7 +2,9 @@ import {
   BossEntity,
   DialogueEntry,
   EnemyEntity,
+  AfterimageGhost,
   FloatingBark,
+  FloatingNumber,
   GameState,
   HudSnapshot,
   InputState,
@@ -35,9 +37,12 @@ const BASE_PLAYER_SPEED = 138;
 const JUMP_VELOCITY = -320;
 const COYOTE_DURATION = 0.14;
 const JUMP_BUFFER_DURATION = 0.16;
-const ATTACK_BUFFER_DURATION = 0.14;
+const ATTACK_BUFFER_DURATION = 0.16;
 const MAX_PARTICLES = 140;
 const MAX_PROJECTILES = 36;
+const MAX_FLOATING_NUMBERS = 24;
+const MAX_AFTERIMAGES = 16;
+const ROSTAM_DODGE_COOLDOWN = 0.68;
 
 export class GameEngine {
   public state: GameState = 'title';
@@ -95,11 +100,29 @@ export class GameEngine {
   public particleCursor: number = 0;
   public projectiles: ProjectileEntity[] = [];
   public projectileCursor: number = 0;
+  public floatingNumbers: FloatingNumber[] = [];
+  private floatingNumberCursor: number = 0;
+  public afterimages: AfterimageGhost[] = [];
+  private afterimageCursor: number = 0;
+  private afterimageSpawnAccum: number = 0;
 
   // Camera & Juice
   public cameraX: number = 0;
+  public cameraLookAhead: number = 0;
+  public cameraKickX: number = 0;
   public cameraTrauma: number = 0;
+  public comboCount: number = 0;
+  public comboDecayTimer: number = 0;
   public hitstopTimer: number = 0;
+  public slowmoTimer: number = 0;
+  public slowmoScale: number = 1;
+  public bossKoFlashTimer: number = 0;
+  public bossKoX: number = 0;
+  public bossKoY: number = 0;
+  public bossPhaseWaveTimer: number = 0;
+  public bossPhaseWaveX: number = 0;
+  public bossPhaseWaveY: number = 0;
+  private bossGhostHoldTimer: number = 0;
   public worldTime: number = 0;
   public stageTime: number = 0;
   public score: number = 0;
@@ -141,6 +164,36 @@ export class GameEngine {
         life: 0,
         maxLife: 1,
         color: '#d4a243',
+      });
+    }
+    for (let i = 0; i < MAX_FLOATING_NUMBERS; i++) {
+      this.floatingNumbers.push({
+        active: false,
+        x: 0,
+        y: 0,
+        vx: 0,
+        vy: 0,
+        text: '',
+        color: '#fef08a',
+        stroke: '#090b12',
+        scale: 1,
+        life: 0,
+        maxLife: 0.7,
+        kind: 'damage',
+      });
+    }
+    for (let i = 0; i < MAX_AFTERIMAGES; i++) {
+      this.afterimages.push({
+        active: false,
+        x: 0,
+        y: 0,
+        w: 22,
+        h: 36,
+        facing: 1,
+        life: 0,
+        maxLife: 0.22,
+        color: '#d4a243',
+        kind: 'dodge',
       });
     }
     this.player = this.createInitialPlayer();
@@ -385,7 +438,13 @@ export class GameEngine {
 
     for (let i = 0; i < MAX_PARTICLES; i++) this.particles[i].active = false;
     for (let i = 0; i < MAX_PROJECTILES; i++) this.projectiles[i].active = false;
+    for (let i = 0; i < MAX_FLOATING_NUMBERS; i++) this.floatingNumbers[i].active = false;
+    for (let i = 0; i < MAX_AFTERIMAGES; i++) this.afterimages[i].active = false;
     this.floatingBarks = [];
+    this.cameraLookAhead = 0;
+    this.cameraKickX = 0;
+    this.comboCount = 0;
+    this.comboDecayTimer = 0;
     this.dialogueQueue = [];
     this.activeDialogue = null;
     this.dialogueTimer = 0;
@@ -393,6 +452,11 @@ export class GameEngine {
     this.cameraX = 0;
     this.cameraTrauma = 0;
     this.hitstopTimer = 0;
+    this.slowmoTimer = 0;
+    this.slowmoScale = 1;
+    this.bossKoFlashTimer = 0;
+    this.bossPhaseWaveTimer = 0;
+    this.bossGhostHoldTimer = 0;
     this.outcome = 'none';
     this.outcomeDelayTimer = 0;
     this.frozenSnapshot = null;
@@ -475,7 +539,7 @@ export class GameEngine {
       this.player.hp = Math.min(this.player.maxHp, this.player.hp + 1);
     }
 
-    soundEngine.playPickup();
+    soundEngine.playRelicForge();
     this.pendingRelicChoices = [];
 
     if (this.khanIndex + 1 < LEVELS.length) {
@@ -616,14 +680,26 @@ export class GameEngine {
 
     // Real-dt visual timers
     this.cameraTrauma = Math.max(0, this.cameraTrauma - dt * 2.4);
-    this.boss.animTime += dt;
+    this.cameraKickX *= Math.exp(-16 * dt);
+    if (Math.abs(this.cameraKickX) < 0.08) this.cameraKickX = 0;
+    if (this.comboDecayTimer > 0) {
+      this.comboDecayTimer = Math.max(0, this.comboDecayTimer - dt);
+      if (this.comboDecayTimer === 0) this.comboCount = 0;
+    }
+    const vfxScale =
+      this.slowmoTimer > 0 && this.hitstopTimer <= 0
+        ? this.slowmoScale + (1 - this.slowmoScale) * (this.slowmoTimer < 0.28 ? 1 - this.slowmoTimer / 0.28 : 0)
+        : 1;
+    const vfxDt = dt * vfxScale;
+    this.updateFloatingNumbersAndGhosts(vfxDt);
+    this.boss.animTime += vfxDt;
     if (this.player.hitFlashTimer > 0) this.player.hitFlashTimer = Math.max(0, this.player.hitFlashTimer - dt);
     if (this.boss.hitFlashTimer > 0) this.boss.hitFlashTimer = Math.max(0, this.boss.hitFlashTimer - dt);
     if (this.boss.hitReactTimer > 0) this.boss.hitReactTimer = Math.max(0, this.boss.hitReactTimer - dt);
     for (const e of this.enemies) {
       if (e.hitFlashTimer > 0) e.hitFlashTimer = Math.max(0, e.hitFlashTimer - dt);
     }
-    this.updateParticles(dt);
+    this.updateParticles(vfxDt);
     this.updateDialoguesAndBarks(dt);
 
     // Ambient ash & ember motes in every Khan
@@ -645,10 +721,22 @@ export class GameEngine {
     } else {
       this.playerGhostHp = this.player.hp;
     }
-    if (this.boss.ghostHp > this.boss.hp) {
-      this.boss.ghostHp = Math.max(this.boss.hp, this.boss.ghostHp - dt * 35);
+    if (this.bossGhostHoldTimer > 0) {
+      this.bossGhostHoldTimer = Math.max(0, this.bossGhostHoldTimer - dt);
+    } else if (this.boss.ghostHp > this.boss.hp) {
+      const drainRate = Math.max(38, this.boss.maxHp * 0.28);
+      this.boss.ghostHp = Math.max(this.boss.hp, this.boss.ghostHp - dt * drainRate);
     } else {
       this.boss.ghostHp = this.boss.hp;
+    }
+    if (this.bossKoFlashTimer > 0) {
+      this.bossKoFlashTimer = Math.max(0, this.bossKoFlashTimer - dt);
+    }
+    if (this.bossPhaseWaveTimer > 0) {
+      this.bossPhaseWaveTimer = Math.max(0, this.bossPhaseWaveTimer - dt);
+    }
+    if ((this.boss.phaseShiftTimer ?? 0) > 0) {
+      this.boss.phaseShiftTimer = Math.max(0, (this.boss.phaseShiftTimer ?? 0) - dt);
     }
 
     if (this.mechanicBannerTimer > 0) {
@@ -663,9 +751,17 @@ export class GameEngine {
       return;
     }
 
+    let timeScale = 1;
+    if (this.slowmoTimer > 0) {
+      this.slowmoTimer = Math.max(0, this.slowmoTimer - dt);
+      const easeOut = this.slowmoTimer < 0.28 ? 1 - this.slowmoTimer / 0.28 : 0;
+      timeScale = this.slowmoScale + (1 - this.slowmoScale) * easeOut;
+    }
+
     if (this.outcome !== 'none') {
+      const fxDt = dt * timeScale;
       if (this.boss.state === 'ko') {
-        this.boss.stateTimer = Math.max(0, this.boss.stateTimer - dt);
+        this.boss.stateTimer = Math.max(0, this.boss.stateTimer - fxDt);
       }
       if (this.level.playableHero === 'rakhsh' && this.outcome === 'stage_clear' && this.dawnCutscenePhase !== 'none') {
         this.dawnCutsceneTimer = Math.max(0, this.dawnCutsceneTimer - dt);
@@ -699,7 +795,7 @@ export class GameEngine {
       return;
     }
 
-    const simDt = dt;
+    const simDt = dt * timeScale;
     this.stageTime += simDt;
 
     this.updatePlayer(simDt, input);
@@ -757,6 +853,7 @@ export class GameEngine {
     soundEngine.playPickup();
     hapticsEngine.trigger('heal');
     this.spawnParticles(p.x + p.w / 2, p.y + p.h / 2, 18, '#be123c', 110, 80, 2);
+    this.spawnFloatingNumber(p.x + p.w / 2, p.y - 6, `+${healAmount}`, 'heal');
     const line = ROSTAM_BARKS.flask[Math.floor(Math.random() * ROSTAM_BARKS.flask.length)];
     this.spawnBark(p.x + p.w / 2, p.y - 10, line.text, line.persianText, true);
     return true;
@@ -837,7 +934,7 @@ export class GameEngine {
     const baseSpeed = (this.hasRelic('hooves_of_rakhsh') ? BASE_PLAYER_SPEED * 1.18 : BASE_PLAYER_SPEED) * mountBoost * rakhshBoost;
     const moveSpeed = baseSpeed * heatPenalty;
     const targetVx = moveDir * moveSpeed;
-    const accel = p.grounded ? 1400 : 950;
+    const accel = p.grounded ? 1650 : 1080;
     if ((p.dodgeTimer ?? 0) <= 0 && (p.bitePhase ?? 'none') !== 'active') {
       if (Math.abs(targetVx - p.vx) <= accel * dt) {
         p.vx = targetVx;
@@ -846,26 +943,67 @@ export class GameEngine {
       }
     }
 
-    // Playable Rakhsh Agile Dodge Dash ([Shift] / [C])
+    // Spawn crisp ghost afterimages during dodge dashes & mythic bursts
+    if ((p.dodgeTimer ?? 0) > 0 || p.mythicCastTimer > 0) {
+      this.afterimageSpawnAccum += dt;
+      if (this.afterimageSpawnAccum >= 0.036) {
+        this.afterimageSpawnAccum = 0;
+        const isRakhsh = this.level.playableHero === 'rakhsh';
+        this.spawnAfterimage(
+          p.x,
+          p.y,
+          p.w,
+          p.h,
+          p.facing,
+          p.mythicCastTimer > 0 ? '#2dd4bf' : isRakhsh ? '#67e8f9' : '#d4a243',
+          p.mythicCastTimer > 0 ? 'mythic' : isRakhsh ? 'rakhsh' : 'dodge'
+        );
+      }
+    } else {
+      this.afterimageSpawnAccum = 0;
+    }
+
+    // Unified Agile Dodge Dash ([Shift] / [C] / Mobile Dodge) — works for BOTH Rakhsh & Rostam!
+    // Allows canceling out of attack windup or recovery for responsive Souls-like combat feel.
+    const canDodgeCancel = p.attackPhase === 'none' || p.attackPhase === 'recovery' || p.attackPhase === 'windup';
+    const dodgeLockedByCutscene =
+      this.level.mechanicId === 'oasis_spring' &&
+      (this.khan2Phase === 'collapse' || this.khan2Phase === 'oasis_oath');
     if (
-      this.level.playableHero === 'rakhsh' &&
       input.dodgeJustPressed &&
       (p.dodgeCooldown ?? 0) <= 0 &&
-      (p.bitePhase ?? 'none') === 'none'
+      (p.bitePhase ?? 'none') === 'none' &&
+      canDodgeCancel &&
+      !dodgeLockedByCutscene
     ) {
       const dir = moveDir !== 0 ? (moveDir as 1 | -1) : p.facing;
       p.facing = dir;
-      p.dodgeCooldown = 0.46;
-      p.dodgeTimer = 0.28;
-      p.invulnTimer = Math.max(p.invulnTimer, 0.30);
-      p.vx = dir * 355;
-      if (p.grounded) {
-        p.vy = -78;
-        p.grounded = false;
+      if (p.attackPhase !== 'none') {
+        p.attackPhase = 'none';
+        p.attackTimer = 0;
       }
-      soundEngine.playJump();
+      if (this.level.playableHero === 'rakhsh') {
+        p.dodgeCooldown = 0.46;
+        p.dodgeTimer = 0.28;
+        p.invulnTimer = Math.max(p.invulnTimer, 0.30);
+        p.vx = dir * 355;
+        if (p.grounded) {
+          p.vy = -78;
+          p.grounded = false;
+        }
+        this.spawnParticles(p.x + p.w / 2, p.y + p.h * 0.7, 10, '#67e8f9', 95, 95, 2);
+      } else {
+        p.dodgeCooldown = ROSTAM_DODGE_COOLDOWN;
+        p.dodgeTimer = 0.22;
+        p.invulnTimer = Math.max(p.invulnTimer, 0.26);
+        p.vx = dir * 295;
+        p.scaleX = 1.18;
+        p.scaleY = 0.86;
+        this.spawnParticles(p.x + p.w / 2 - dir * 8, p.y + p.h - 2, 10, '#d4a243', 85, 70, 2);
+      }
+      this.spawnAfterimage(p.x, p.y, p.w, p.h, dir, this.level.playableHero === 'rakhsh' ? '#67e8f9' : '#d4a243', 'dodge');
+      soundEngine.playDodge();
       hapticsEngine.trigger('dodge');
-      this.spawnParticles(p.x + p.w / 2, p.y + p.h * 0.7, 10, '#67e8f9', 95, 95, 2);
     }
 
     const prevWalkIdx = Math.floor(p.walkDist) % 6;
@@ -917,7 +1055,9 @@ export class GameEngine {
       p.vy *= 0.62;
     }
 
-    p.vy = Math.min(440, p.vy + GRAVITY * dt);
+    // Subtle apex hang-time near peak of jump (|vy| < 48) for crisp aerial control
+    const apexFactor = !p.grounded && Math.abs(p.vy) < 48 ? 0.68 : 1;
+    p.vy = Math.min(440, p.vy + GRAVITY * apexFactor * dt);
 
     p.x += p.vx * dt;
     const minX = this.bossArenaLocked ? this.level.bossArenaX : 4;
@@ -1783,6 +1923,7 @@ export class GameEngine {
             this.addTrauma(0.32);
             this.spawnParticles(eCenter, e.y + 12, 16, '#d4a243', 130, 160, 3);
             this.showBanner('BRONZE SHIELD SHATTERED!');
+            this.spawnFloatingNumber(eCenter, e.y - 6, 'BREAK!', 'break');
             this.damageEnemy(e, Math.round(baseDmg * 0.6), p.facing * 95);
           } else {
             p.vx = -p.facing * 60;
@@ -2539,7 +2680,8 @@ export class GameEngine {
           b.stalkPhase = false;
           b.state = 'windup';
           b.attackPattern = 0;
-          b.stateTimer = 0.50;
+          b.stateTimer = 0.52;
+          b.windupMaxTimer = 0.52;
           b.facing = -1;
           b.x = 575;
           b.y = GROUND_Y - b.h;
@@ -2590,7 +2732,9 @@ export class GameEngine {
       if (b.stateTimer <= 0) {
         b.state = 'windup';
         b.attackPattern = (b.attackPattern + 1) % 3;
-        b.stateTimer = Math.max(0.28, (enraged ? 0.36 : 0.44) / Math.min(1.35, diffScale));
+        const fairWindup = Math.max(enraged ? 0.36 : 0.44, (enraged ? 0.42 : 0.52) / Math.min(1.25, diffScale));
+        b.stateTimer = fairWindup;
+        b.windupMaxTimer = fairWindup;
         b.vx = 0;
         b.targetX = p.x + p.w / 2;
         b.targetY = p.y + p.h;
@@ -2684,12 +2828,6 @@ export class GameEngine {
     const diffScale = 1 + this.khanDepth * 0.10;
     const enraged = b.hp <= b.maxHp * 0.55;
     const arenaMid = this.level.bossArenaX + 240;
-
-    if (b.id === 'div_e_sepid' && enraged && b.phase !== 2) {
-      b.phase = 2;
-      this.showBanner('DIV-E SEPID IS MAIMED — DESPERATE GRAPPLE FURY!');
-      this.addTrauma(0.6);
-    }
 
     // Bespoke AI per Shahnameh Boss
     switch (b.id) {
@@ -3091,9 +3229,14 @@ export class GameEngine {
       e.vx = knockbackVx;
       this.hitstopTimer = 0.032;
       this.addTrauma(0.24);
+      this.cameraKickX += Math.sign(knockbackVx || this.player.facing) * 3.2;
+      this.comboCount += 1;
+      this.comboDecayTimer = 2.6;
       soundEngine.playHeavyHit();
       hapticsEngine.trigger(amount >= 28 ? 'hitHeavy' : 'hitLight');
       this.spawnParticles(e.x + e.w / 2, e.y + e.h / 2, 14, '#b91c1c', 115, 160, 2);
+      const isCrit = amount >= 26 || e.state === 'stunned';
+      this.spawnFloatingNumber(e.x + e.w / 2, e.y - 4, `${Math.round(amount)}`, isCrit ? 'crit' : 'damage');
     }
 
     if (e.hp <= 0) {
@@ -3128,17 +3271,49 @@ export class GameEngine {
       b.hitReactTimer = 0.34;
       this.hitstopTimer = 0.055;
       this.addTrauma(0.38);
+      this.cameraKickX += this.player.facing * 4.5;
+      this.comboCount += 1;
+      this.comboDecayTimer = 2.8;
       soundEngine.playHeavyHit();
       hapticsEngine.trigger('hitHeavy');
       this.spawnParticles(b.x + b.w / 2, b.y + b.h / 2, 18, '#b91c1c', 135, 150, 3);
+      this.bossGhostHoldTimer = 0.22;
+      const isBossCrit = amount >= 28 || b.state === 'stunned';
+      this.spawnFloatingNumber(b.x + b.w / 2, b.y - 6, `${Math.round(amount)}`, isBossCrit ? 'crit' : 'damage');
+    }
+
+    // Universal Phase-2 Awakening at <= 50% HP with aura shockwave & hit-stop
+    if (b.hp > 0 && b.hp <= b.maxHp * 0.5 && b.phase !== 2) {
+      b.phase = 2;
+      b.phaseShiftTimer = 0.9;
+      this.bossPhaseWaveTimer = 0.75;
+      this.bossPhaseWaveX = b.x + b.w / 2;
+      this.bossPhaseWaveY = b.y + b.h * 0.5;
+      this.hitstopTimer = Math.max(this.hitstopTimer, 0.085);
+      this.addTrauma(0.55);
+      soundEngine.playBossTelegraph();
+      hapticsEngine.trigger('bossPhase');
+      this.spawnParticles(b.x + b.w / 2, b.y + b.h * 0.45, 26, '#ef4444', 165, 130, 3);
+      this.spawnParticles(b.x + b.w / 2, b.y + b.h * 0.45, 14, '#eab64d', 140, 120, 2);
+      this.spawnFloatingNumber(b.x + b.w / 2, b.y - 16, 'FURY!', 'crit');
+      if (b.id === 'div_e_sepid') {
+        this.showBanner('DIV-E SEPID IS MAIMED — DESPERATE GRAPPLE FURY!');
+      } else {
+        this.showBanner('BOSS ENRAGED — PHASE II');
+      }
     }
 
     if (b.hp <= 0) {
       b.state = 'ko';
-      b.stateTimer = 0.65;
+      b.stateTimer = 0.95;
       b.hitReactTimer = 0;
-      this.hitstopTimer = 0.08;
-      this.addTrauma(0.8);
+      this.hitstopTimer = 0.13;
+      this.slowmoTimer = 0.78;
+      this.slowmoScale = 0.24;
+      this.bossKoFlashTimer = 0.78;
+      this.bossKoX = b.x + b.w / 2;
+      this.bossKoY = b.y + b.h * 0.48;
+      this.addTrauma(0.88);
       this.kills += 1;
       this.score += 500 + Math.max(0, Math.round(120 - this.stageTime) * 5);
       this.bestScore = Math.max(this.bestScore, this.score);
@@ -3176,14 +3351,16 @@ export class GameEngine {
         this.queueDialogue([KHAN1_DAWN_DIALOGUES[0]]);
         this.showBanner('DAWN BREAKS — ROSTAM AWAKENS');
       } else {
-        this.outcomeDelayTimer = 0.65;
+        this.outcomeDelayTimer = 1.25;
         this.dialogueQueue = [];
         this.activeDialogue = null;
         this.queueDialogue(BOSS_VICTORY_DIALOGUES[b.id]);
       }
       soundEngine.playFanfare(true);
       hapticsEngine.trigger('khanClear');
-      this.spawnParticles(b.x + b.w / 2, b.y + b.h / 2, 36, '#eab64d', 180, 140, 3);
+      this.spawnParticles(b.x + b.w / 2, b.y + b.h / 2, 36, '#eab64d', 195, 160, 3);
+      this.spawnParticles(b.x + b.w / 2, b.y + b.h / 2, 20, '#fef08a', 150, 140, 2);
+      this.spawnParticles(b.x + b.w / 2, b.y + b.h / 2, 16, '#f43f5e', 175, 120, 2);
     }
   }
 
@@ -3208,9 +3385,13 @@ export class GameEngine {
     p.vy = Math.min(p.vy, -155);
     this.hitstopTimer = 0.045;
     this.addTrauma(0.55);
+    this.cameraKickX += Math.sign(knockbackVx || -p.facing) * 5.0;
+    this.comboCount = 0;
+    this.comboDecayTimer = 0;
     soundEngine.playPlayerHurt();
     hapticsEngine.trigger('damageTaken');
     this.spawnParticles(p.x + p.w / 2, p.y + p.h / 2, 18, '#b91c1c', 130, 160, 3);
+    this.spawnFloatingNumber(p.x + p.w / 2, p.y - 6, `-${amount}`, 'player_hurt');
 
     // Mantle of Babr-e Bayan relic: golden retaliation shockwaves on hit
     if (this.hasRelic('babr_scales')) {
@@ -3254,13 +3435,101 @@ export class GameEngine {
     }
   }
 
+  public spawnFloatingNumber(
+    x: number,
+    y: number,
+    text: string,
+    kind: FloatingNumber['kind'] = 'damage'
+  ): void {
+    const fn = this.floatingNumbers[this.floatingNumberCursor];
+    this.floatingNumberCursor = (this.floatingNumberCursor + 1) % MAX_FLOATING_NUMBERS;
+    fn.active = true;
+    fn.x = x + (Math.random() - 0.5) * 10;
+    fn.y = y;
+    fn.vx = (Math.random() - 0.5) * 26;
+    fn.vy = kind === 'crit' || kind === 'break' ? -68 : -52;
+    fn.text = text;
+    fn.kind = kind;
+    fn.life = 0;
+    fn.maxLife = kind === 'crit' || kind === 'break' ? 0.85 : 0.68;
+    fn.scale = kind === 'crit' || kind === 'break' ? 1.25 : 1;
+    if (kind === 'crit') {
+      fn.color = '#fde047';
+      fn.stroke = '#7f1d1d';
+    } else if (kind === 'heal') {
+      fn.color = '#86efac';
+      fn.stroke = '#14532d';
+    } else if (kind === 'break') {
+      fn.color = '#67e8f9';
+      fn.stroke = '#083344';
+    } else if (kind === 'player_hurt') {
+      fn.color = '#fca5a5';
+      fn.stroke = '#450a0a';
+    } else {
+      fn.color = '#fef3c7';
+      fn.stroke = '#090b12';
+    }
+  }
+
+  public spawnAfterimage(
+    x: number,
+    y: number,
+    w: number,
+    h: number,
+    facing: 1 | -1,
+    color: string,
+    kind: AfterimageGhost['kind'] = 'dodge'
+  ): void {
+    const g = this.afterimages[this.afterimageCursor];
+    this.afterimageCursor = (this.afterimageCursor + 1) % MAX_AFTERIMAGES;
+    g.active = true;
+    g.x = x;
+    g.y = y;
+    g.w = w;
+    g.h = h;
+    g.facing = facing;
+    g.life = 0;
+    g.maxLife = 0.22;
+    g.color = color;
+    g.kind = kind;
+  }
+
+  private updateFloatingNumbersAndGhosts(dt: number): void {
+    for (const fn of this.floatingNumbers) {
+      if (!fn.active) continue;
+      fn.life += dt;
+      if (fn.life >= fn.maxLife) {
+        fn.active = false;
+        continue;
+      }
+      fn.x += fn.vx * dt;
+      fn.y += fn.vy * dt;
+      fn.vy += 120 * dt;
+    }
+    for (const g of this.afterimages) {
+      if (!g.active) continue;
+      g.life += dt;
+      if (g.life >= g.maxLife) {
+        g.active = false;
+      }
+    }
+  }
+
   private updateCamera(dt: number): void {
-    let targetCamX = this.player.x + this.player.w / 2 - VIRTUAL_WIDTH * 0.36;
+    // Smooth facing look-ahead so mobile players see incoming enemies & ledges earlier
+    const targetLookAhead = this.bossArenaLocked
+      ? 0
+      : Math.abs(this.player.vx) > 20
+      ? this.player.facing * 26
+      : this.player.facing * 12;
+    this.cameraLookAhead += (targetLookAhead - this.cameraLookAhead) * (1 - Math.exp(-4.5 * dt));
+
+    let targetCamX = this.player.x + this.player.w / 2 + this.cameraLookAhead - VIRTUAL_WIDTH * 0.42;
     if (this.bossArenaLocked) {
       targetCamX = this.level.bossArenaX;
     }
     targetCamX = Math.max(0, Math.min(this.level.levelWidth - VIRTUAL_WIDTH, targetCamX));
-    const lerp = 1 - Math.exp(-8 * dt);
+    const lerp = 1 - Math.exp(-8.5 * dt);
     this.cameraX += (targetCamX - this.cameraX) * lerp;
   }
 
@@ -3320,7 +3589,22 @@ export class GameEngine {
       relics: [...this.relics],
       pendingRelicChoices: [...this.pendingRelicChoices],
       activeDialogue: this.activeDialogue,
+      dialogueDuration: this.activeDialogue ? this.activeDialogue.duration : 0,
+      dialogueRemaining: Math.max(0, this.dialogueTimer),
+      dodgeCooldownRatio: Math.min(
+        1,
+        Math.max(
+          0,
+          (this.player.dodgeCooldown ?? 0) /
+            (this.level.playableHero === 'rakhsh' ? 0.46 : ROSTAM_DODGE_COOLDOWN)
+        )
+      ),
+      dodgeReady: (this.player.dodgeCooldown ?? 0) <= 0,
+      comboCount: this.comboCount,
       bossActive: this.bossArenaLocked,
+      bossId: this.boss.id,
+      bossPhase: this.boss.phase ?? (this.boss.hp <= this.boss.maxHp * 0.5 ? 2 : 1),
+      bossTelegraphing: this.boss.state === 'windup',
       bossName: this.boss.name,
       bossTitle: this.boss.title,
       bossHp: Math.max(0, Math.round(this.boss.hp)),
@@ -3331,6 +3615,7 @@ export class GameEngine {
       ramInSanctuary: this.isPlayerInRamSanctuary(),
       outcome: this.outcome,
       mechanicBanner: this.mechanicBanner,
+      mechanicBannerTimer: Math.max(0, this.mechanicBannerTimer),
     };
   }
 }

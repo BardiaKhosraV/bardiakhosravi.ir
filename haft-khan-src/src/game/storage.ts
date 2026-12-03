@@ -5,6 +5,8 @@ export interface HaftKhanSaveData {
   bestScore: number;
   muted: boolean;
   hapticsEnabled: boolean;
+  musicVolume: number; // 0..1
+  sfxVolume: number;   // 0..1
   updatedAt: number;
 }
 
@@ -17,6 +19,8 @@ const DEFAULT_SAVE: HaftKhanSaveData = {
   bestScore: 0,
   muted: false,
   hapticsEnabled: true,
+  musicVolume: 0.7,
+  sfxVolume: 0.85,
   updatedAt: 0,
 };
 
@@ -28,6 +32,11 @@ function clampKhan(khan: number): number {
 function clampScore(score: number): number {
   if (!Number.isFinite(score)) return 0;
   return Math.max(0, Math.floor(score));
+}
+
+function clampVolume(vol: unknown, fallback: number): number {
+  if (typeof vol !== 'number' || !Number.isFinite(vol)) return fallback;
+  return Math.max(0, Math.min(1, Math.round(vol * 100) / 100));
 }
 
 export function loadSaveData(): HaftKhanSaveData {
@@ -45,6 +54,8 @@ export function loadSaveData(): HaftKhanSaveData {
       bestScore: clampScore(parsed.bestScore ?? 0),
       muted: Boolean(parsed.muted),
       hapticsEnabled: parsed.hapticsEnabled ?? true,
+      musicVolume: clampVolume(parsed.musicVolume, DEFAULT_SAVE.musicVolume),
+      sfxVolume: clampVolume(parsed.sfxVolume, DEFAULT_SAVE.sfxVolume),
       updatedAt: typeof parsed.updatedAt === 'number' ? parsed.updatedAt : 0,
     };
   } catch {
@@ -90,12 +101,20 @@ export function saveKhanProgress(
 }
 
 export function saveUserPrefs(
-  prefs: Partial<Pick<HaftKhanSaveData, 'muted' | 'hapticsEnabled'>>
+  prefs: Partial<Pick<HaftKhanSaveData, 'muted' | 'hapticsEnabled' | 'musicVolume' | 'sfxVolume'>>
 ): HaftKhanSaveData {
   const current = loadSaveData();
   return writeSaveData({
     ...current,
     ...prefs,
+    musicVolume:
+      prefs.musicVolume !== undefined
+        ? clampVolume(prefs.musicVolume, current.musicVolume)
+        : current.musicVolume,
+    sfxVolume:
+      prefs.sfxVolume !== undefined
+        ? clampVolume(prefs.sfxVolume, current.sfxVolume)
+        : current.sfxVolume,
     updatedAt: Date.now(),
   });
 }

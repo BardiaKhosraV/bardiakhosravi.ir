@@ -70,6 +70,34 @@ export interface FloatingBark {
   maxLife: number;
 }
 
+export interface FloatingNumber {
+  active: boolean;
+  x: number;
+  y: number;
+  vx: number;
+  vy: number;
+  text: string;
+  color: string;
+  stroke: string;
+  scale: number;
+  life: number;
+  maxLife: number;
+  kind: 'damage' | 'crit' | 'heal' | 'break' | 'player_hurt';
+}
+
+export interface AfterimageGhost {
+  active: boolean;
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+  facing: 1 | -1;
+  life: number;
+  maxLife: number;
+  color: string;
+  kind: 'dodge' | 'mythic' | 'rakhsh' | 'lunge';
+}
+
 export interface PersianPalette {
   skyTop: string;
   skyBottom: string;
@@ -294,6 +322,8 @@ export interface BossEntity {
   backExposedTimer?: number;
   stalkTimer?: number;
   stalkPhase?: boolean;
+  windupMaxTimer?: number;
+  phaseShiftTimer?: number;
 }
 
 export interface RamGuardianEntity {
@@ -414,7 +444,15 @@ export interface HudSnapshot {
   relics: RelicDef[];
   pendingRelicChoices: RelicDef[];
   activeDialogue: DialogueEntry | null;
+  dialogueDuration: number;
+  dialogueRemaining: number;
+  dodgeCooldownRatio: number;
+  dodgeReady: boolean;
+  comboCount: number;
   bossActive: boolean;
+  bossId: BossId;
+  bossPhase: 1 | 2;
+  bossTelegraphing: boolean;
   bossName: string;
   bossTitle: string;
   bossHp: number;
@@ -423,4 +461,5 @@ export interface HudSnapshot {
   bossVeiled: boolean;
   outcome: 'none' | 'stage_clear' | 'campaign_victory' | 'defeat';
   mechanicBanner: string | null;
+  mechanicBannerTimer: number;
 }
