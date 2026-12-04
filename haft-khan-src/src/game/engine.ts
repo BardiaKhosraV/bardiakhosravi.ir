@@ -548,6 +548,11 @@ export class GameEngine {
   }
 
   public queueDialogue(entries: DialogueEntry[]): void {
+    if (entries.length > 0) {
+      this.player.vx = 0;
+      this.player.attackBufferTimer = 0;
+      this.player.jumpBufferTimer = 0;
+    }
     this.dialogueQueue.push(...entries);
     if (!this.activeDialogue && this.dialogueQueue.length > 0) {
       this.activeDialogue = this.dialogueQueue.shift() || null;
@@ -792,6 +797,13 @@ export class GameEngine {
           this.state = 'gameover';
         }
       }
+      return;
+    }
+
+    // When a story or boss confrontation dialogue is open, hold the battlefield still
+    // so the player can read/listen without getting hit or losing ground mid-line.
+    if (this.activeDialogue) {
+      this.player.vx = 0;
       return;
     }
 

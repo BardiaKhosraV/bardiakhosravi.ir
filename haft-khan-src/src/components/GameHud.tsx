@@ -216,7 +216,7 @@ export const GameHud: React.FC<GameHudProps> = ({
             )}
 
             <div className="flex-1 flex justify-center px-1">
-              {hud.bossActive && (
+              {hud.bossActive && hud.bossHp > 0 && (
                 <BossBar
                   lang={lang}
                   bossId={hud.bossId}

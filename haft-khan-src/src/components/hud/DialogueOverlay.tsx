@@ -86,7 +86,7 @@ export const DialogueOverlay: React.FC<DialogueOverlayProps> = React.memo(({
   lang,
   isTouch,
   isShort,
-  bossActive,
+  bossActive: _bossActive,
   playableHero,
   onDismiss,
 }) => {
@@ -244,18 +244,14 @@ export const DialogueOverlay: React.FC<DialogueOverlayProps> = React.memo(({
     ? Math.max(0, Math.min(1, lastRemainingRef.current / Math.max(0.25, lastDurationRef.current)))
     : 0;
 
-  // Position cleanly in lower-center between left/right touch pads with zero control overlap
-  const bottomOffsetClass = isTouch || isShort
-    ? bossActive
-      ? 'bottom-[58px] max-[639px]:bottom-[142px]'
-      : 'bottom-[10px] max-[639px]:bottom-[138px]'
-    : bossActive
-    ? 'bottom-[82px]'
-    : 'bottom-6';
+  // Position cleanly in the open upper-center sky so it NEVER overlaps controls, BossBar, or ground combat
+  const topOffsetClass = isTouch || isShort
+    ? 'top-[54px] sm:top-[64px]'
+    : 'top-[76px] md:top-[84px]';
 
   const widthClass = isTouch || isShort
-    ? 'w-[min(390px,calc(100vw-384px))] min-w-[240px] max-[639px]:w-[min(380px,calc(100vw-24px))] max-w-[calc(100vw-18px)]'
-    : 'w-[min(560px,calc(100vw-48px))]';
+    ? 'w-[min(390px,calc(100vw-24px))]'
+    : 'w-[min(520px,calc(100vw-48px))]';
 
   const animClass =
     phase === 'exiting'
@@ -264,7 +260,7 @@ export const DialogueOverlay: React.FC<DialogueOverlayProps> = React.memo(({
       ? 'dialogue-scroll-enter'
       : '';
 
-  const portraitSizeClass = isShort ? 'w-11 h-11 sm:w-[52px] sm:h-[52px]' : 'w-14 h-14 sm:w-16 sm:h-16';
+  const portraitSizeClass = isShort ? 'w-10 h-10 sm:w-11 sm:h-11' : 'w-12 h-12 sm:w-14 sm:h-14';
   const visibleText = fullText.slice(0, revealedCount);
 
   // Align portrait on right for RTL Persian, left for LTR English (or flipped for boss drama on desktop)
@@ -272,7 +268,7 @@ export const DialogueOverlay: React.FC<DialogueOverlayProps> = React.memo(({
 
   return (
     <div
-      className={`fixed left-1/2 -translate-x-1/2 z-20 pointer-events-none transition-[bottom] duration-300 ease-out ${bottomOffsetClass} ${widthClass}`}
+      className={`fixed left-1/2 -translate-x-1/2 z-20 pointer-events-none transition-[top] duration-300 ease-out ${topOffsetClass} ${widthClass}`}
     >
       <div
         role="button"

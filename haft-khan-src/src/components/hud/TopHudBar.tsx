@@ -305,8 +305,12 @@ export const TopHudBar: React.FC<TopHudBarProps> = React.memo(({
               ? 'پیمان با رخش پیش از خواب: «اگر دشمن آید سوی من بپوی»...'
               : 'The sacred command to Rakhsh before rest...'
             : isFa
-            ? currentLevel.persianMechanicClue
-            : currentLevel.mechanicClue}
+            ? (isTouch
+                ? currentLevel.persianMechanicClue.replace(/\s*\[[^\]]+\]\s*/g, ' ').replace(/\s{2,}/g, ' ').trim()
+                : currentLevel.persianMechanicClue)
+            : (isTouch
+                ? currentLevel.mechanicClue.replace(/\s*\[[^\]]+\]\s*/g, ' ').replace(/\s{2,}/g, ' ').trim()
+                : currentLevel.mechanicClue)}
         </div>
 
         {/* Owned Simorgh Relics Strip */}
