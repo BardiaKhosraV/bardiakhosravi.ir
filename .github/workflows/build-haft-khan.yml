@@ -25,19 +25,31 @@ jobs:
           cache: 'npm'
           cache-dependency-path: 'haft-khan-src/package-lock.json'
 
-      - name: Install dependencies and build game
+      - name: Install dependencies, type-check, test, and build game
         working-directory: haft-khan-src
         run: |
           npm ci
+          npm run lint
+          npm test
           npm run build
+
+      - name: Prune stale bundles from earlier builds
+        working-directory: haft-khan
+        run: |
+          for f in assets/index-*.js assets/index-*.css; do
+            [ -f "$f" ] || continue
+            if ! grep -q "$(basename "$f")" index.html; then
+              echo "pruning stale $f"
+              rm -f "$f"
+            fi
+          done
 
       - name: Commit built game to /haft-khan/
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add haft-khan
+          git add -A haft-khan
           if ! git diff --cached --quiet; then
             git commit -m "Build Haft Khan game with OST"
             git push
           fi
-          
