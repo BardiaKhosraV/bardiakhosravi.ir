@@ -155,11 +155,22 @@ export default function App() {
     [syncDomState]
   );
 
+  const clearAllInputRefs = useCallback(() => {
+    keysHeldRef.current.clear();
+    jumpJustPressedRef.current = false;
+    jumpJustReleasedRef.current = false;
+    attackJustPressedRef.current = false;
+    mythicJustPressedRef.current = false;
+    dodgeJustPressedRef.current = false;
+    flaskJustPressedRef.current = false;
+  }, []);
+
   const handleDismissDialogue = useCallback(() => {
     const engine = engineRef.current;
+    clearAllInputRefs();
     engine.dismissDialogue();
     syncDomState(engine.getHudSnapshot());
-  }, [syncDomState]);
+  }, [clearAllInputRefs, syncDomState]);
 
   const handleResume = useCallback(() => {
     const engine = engineRef.current;
@@ -321,13 +332,20 @@ export default function App() {
     };
   }, []);
 
+  const isDialogueOpen = hud.activeDialogue !== null;
+
   useEffect(() => {
     soundEngine.setMusicTrack(pickMusicTrack(hud));
     soundEngine.setMusicDucked(hud.state === 'paused');
-    if (hud.state !== 'playing' || hud.pendingRelicChoices.length > 0) {
-      keysHeldRef.current.clear();
+    if (hud.state !== 'playing' || hud.pendingRelicChoices.length > 0 || isDialogueOpen) {
+      clearAllInputRefs();
     }
-  }, [hud.state, hud.khanNumber, hud.khan2Phase, hud.bossActive, hud.pendingRelicChoices.length]);
+  }, [hud.state, hud.khanNumber, hud.khan2Phase, hud.bossActive, hud.pendingRelicChoices.length, isDialogueOpen, clearAllInputRefs]);
+
+  // Also clear held directional inputs on the exact transition out of dialogue so no phantom auto-run can occur
+  useEffect(() => {
+    clearAllInputRefs();
+  }, [isDialogueOpen, clearAllInputRefs]);
 
   useEffect(() => {
     if (hud.state === 'playing' || hud.state === 'gameover') {
@@ -463,8 +481,20 @@ export default function App() {
     let lastTime = performance.now();
     let lastHudSync = 0;
     let lastSnap = engine.getHudSnapshot();
+    let prevDialogueOpen = engine.activeDialogue !== null;
 
     const tick = (now: number) => {
+      const dialogueOpenBefore = engine.activeDialogue !== null;
+      if (dialogueOpenBefore !== prevDialogueOpen) {
+        keysHeldRef.current.clear();
+        jumpJustPressedRef.current = false;
+        jumpJustReleasedRef.current = false;
+        attackJustPressedRef.current = false;
+        mythicJustPressedRef.current = false;
+        dodgeJustPressedRef.current = false;
+        flaskJustPressedRef.current = false;
+        prevDialogueOpen = dialogueOpenBefore;
+      }
       const rawDt = (now - lastTime) / 1000;
       lastTime = now;
 
@@ -493,6 +523,18 @@ export default function App() {
       pauseJustPressedRef.current = false;
 
       engine.step(rawDt, input);
+
+      const dialogueOpenAfter = engine.activeDialogue !== null;
+      if (dialogueOpenAfter !== prevDialogueOpen) {
+        keysHeldRef.current.clear();
+        jumpJustPressedRef.current = false;
+        jumpJustReleasedRef.current = false;
+        attackJustPressedRef.current = false;
+        mythicJustPressedRef.current = false;
+        dodgeJustPressedRef.current = false;
+        flaskJustPressedRef.current = false;
+        prevDialogueOpen = dialogueOpenAfter;
+      }
 
       const canvas = canvasRef.current;
       if (canvas) {

@@ -752,17 +752,6 @@ export function drawDetailedBoss(
   ctx.fillStyle = 'rgba(4, 5, 10, 0.65)';
   ctx.fillRect(cx - Math.round(b.w * 0.55), bottomY - 2, Math.round(b.w * 1.1), 4);
 
-  // Ground Target Ring & Crimson-Gold Warning Sign during Boss Windup
-  if (b.state === 'windup') {
-    const tx = Math.round(b.targetX - camX);
-    ctx.fillStyle = '#dc2626';
-    ctx.fillRect(tx - 20, GROUND_Y - 3, 40, 3);
-    ctx.fillStyle = '#07080d';
-    ctx.fillRect(cx - 4, bottomY - b.h - 20, 8, 15);
-    ctx.fillStyle = '#facc15';
-    ctx.fillRect(cx - 2, bottomY - b.h - 18, 4, 8);
-    ctx.fillRect(cx - 2, bottomY - b.h - 8, 4, 3);
-  }
 
   ctx.save();
   ctx.translate(cx, bottomY);
@@ -819,13 +808,7 @@ export function drawDetailedBoss(
         LION_CELL_W,
         LION_CELL_H
       );
-      if (lionPhase2 && !flash) {
-        // Blazing molten predator eyes & mane fury sparks
-        ctx.fillStyle = '#fef08a';
-        ctx.fillRect(-20, -34, 4, 2);
-        ctx.fillStyle = 'rgba(239, 68, 68, 0.55)';
-        ctx.fillRect(-22, -35, 8, 4);
-      }
+
       ctx.restore();
       return;
     }

@@ -1,4 +1,4 @@
-import React, { useRef, useState, useCallback } from 'react';
+import React, { useEffect, useRef, useState, useCallback } from 'react';
 import { TouchAction, UiLang } from './types';
 
 interface LeftDpadProps {
@@ -48,6 +48,18 @@ export const TouchLeftDpad: React.FC<LeftDpadProps> = React.memo(({ lang, onTouc
     },
     [onTouchControl]
   );
+
+  // Release any held direction immediately if the joystick unmounts (e.g. dialogue opens or pause triggers)
+  useEffect(() => {
+    return () => {
+      if (activeDirRef.current) {
+        onTouchControl(activeDirRef.current, false);
+        activeDirRef.current = null;
+      }
+      touchIdRef.current = null;
+      anchorRef.current = null;
+    };
+  }, [onTouchControl]);
 
   const updateFromPoint = useCallback(
     (clientX: number, clientY: number) => {
@@ -253,6 +265,16 @@ const ActionMedallion: React.FC<ActionMedallionProps> = React.memo(
       },
       [action, onTouchControl]
     );
+
+    // Ensure unmounting while held (e.g. dialogue freeze) releases the button cleanly
+    useEffect(() => {
+      return () => {
+        if (activeTouchIdRef.current !== null) {
+          activeTouchIdRef.current = null;
+          onTouchControl(action, false);
+        }
+      };
+    }, [action, onTouchControl]);
 
     const onCooldown = cooldownRatio > 0.02;
 

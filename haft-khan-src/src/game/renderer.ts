@@ -110,7 +110,9 @@ export function renderGame(
   const shakeMag = engine.cameraTrauma * engine.cameraTrauma * 6;
   const shakeX = shakeMag > 0.1 ? Math.round((Math.random() - 0.5) * 2 * shakeMag) : 0;
   const shakeY = shakeMag > 0.1 ? Math.round((Math.random() - 0.5) * 2 * shakeMag) : 0;
-  const camX = Math.round(engine.cameraX - engine.cameraKickX) - shakeX;
+  const maxCamX = Math.max(0, engine.level.levelWidth - VIRTUAL_WIDTH);
+  const rawCamX = Math.round(engine.cameraX - engine.cameraKickX) - shakeX;
+  const camX = engine.state === 'title' ? 0 : Math.max(0, Math.min(maxCamX, rawCamX));
 
   ctx.save();
   ctx.translate(0, shakeY);
@@ -1802,19 +1804,26 @@ function drawBossTelegraph(
   } else {
     // Directional lunge / cleave lane extending in boss facing direction
     const laneLen = pat === 0 ? 132 : 104;
-    const startX = b.facing > 0 ? Math.round(b.x + b.w - 6 - camX) : Math.round(b.x + 6 - camX - laneLen);
-    const fillLen = Math.round(laneLen * progress);
-    const fillX = b.facing > 0 ? startX : startX + (laneLen - fillLen);
+    const rawStartX = b.facing > 0 ? Math.round(b.x + b.w - 6 - camX) : Math.round(b.x + 6 - camX - laneLen);
+    const clampedLeft = Math.max(4, rawStartX);
+    const clampedRight = Math.min(VIRTUAL_WIDTH - 4, rawStartX + laneLen);
+    const clampedLen = Math.max(0, clampedRight - clampedLeft);
+    const startX = rawStartX;
+    const fillLen = Math.round(clampedLen * progress);
+    const fillX = b.facing > 0 ? clampedLeft : clampedRight - fillLen;
 
-    ctx.fillStyle = imminent ? 'rgba(244, 63, 94, 0.28)' : 'rgba(220, 38, 38, 0.15)';
-    ctx.fillRect(startX, GROUND_Y - 5, laneLen, 5);
-    ctx.fillStyle = imminent ? 'rgba(253, 224, 71, 0.72)' : 'rgba(244, 63, 94, 0.48)';
-    ctx.fillRect(fillX, GROUND_Y - 3, fillLen, 3);
+    if (clampedLen > 4) {
+      ctx.fillStyle = imminent ? 'rgba(244, 63, 94, 0.28)' : 'rgba(220, 38, 38, 0.15)';
+      ctx.fillRect(clampedLeft, GROUND_Y - 5, clampedLen, 5);
+      ctx.fillStyle = imminent ? 'rgba(253, 224, 71, 0.72)' : 'rgba(244, 63, 94, 0.48)';
+      ctx.fillRect(fillX, GROUND_Y - 3, fillLen, 3);
+    }
 
     // Subtle directional chevrons along the danger lane
     ctx.fillStyle = imminent ? '#fef08a' : 'rgba(253, 164, 175, 0.85)';
     for (let step = 18; step < laneLen - 12; step += 28) {
       const chX = b.facing > 0 ? startX + step : startX + laneLen - step;
+      if (chX < 6 || chX > VIRTUAL_WIDTH - 8) continue;
       ctx.fillRect(chX, GROUND_Y - 4, 2, 1);
       ctx.fillRect(chX + b.facing * 2, GROUND_Y - 3, 2, 1);
       ctx.fillRect(chX, GROUND_Y - 2, 2, 1);

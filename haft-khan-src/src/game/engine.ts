@@ -463,7 +463,16 @@ export class GameEngine {
     this.dialogueTimer = 0;
     this.activeDialogueDuration = 0;
 
-    this.cameraX = 0;
+    this.cameraX =
+      this.level.playableHero === 'rakhsh'
+        ? Math.max(
+            0,
+            Math.min(
+              Math.max(0, this.level.levelWidth - VIRTUAL_WIDTH),
+              this.player.x + this.player.w / 2 - VIRTUAL_WIDTH * 0.45
+            )
+          )
+        : 0;
     this.cameraTrauma = 0;
     this.hitstopTimer = 0;
     this.slowmoTimer = 0;
@@ -716,7 +725,7 @@ export class GameEngine {
 
     // Real-dt visual timers
     this.cameraTrauma = Math.max(0, this.cameraTrauma - dt * 2.4);
-    this.cameraKickX *= Math.exp(-16 * dt);
+    this.cameraKickX = Math.max(-7, Math.min(7, this.cameraKickX * Math.exp(-16 * dt)));
     if (Math.abs(this.cameraKickX) < 0.08) this.cameraKickX = 0;
     if (this.comboDecayTimer > 0) {
       this.comboDecayTimer = Math.max(0, this.comboDecayTimer - dt);
@@ -1103,8 +1112,17 @@ export class GameEngine {
     p.vy = Math.min(440, p.vy + GRAVITY * apexFactor * dt);
 
     p.x += p.vx * dt;
-    const minX = this.bossArenaLocked ? this.level.bossArenaX : 4;
-    const maxX = this.level.levelWidth - p.w - 8;
+    let minX = 4;
+    let maxX = this.level.levelWidth - p.w - 8;
+    if (this.level.playableHero === 'rakhsh') {
+      // Khan I: allow defending right beside Sleeping Rostam without ever walking off-camera
+      minX = Math.max(16, SLEEPING_ROSTAM_X - 52);
+      maxX = this.level.levelWidth - p.w - 14;
+    } else if (this.bossArenaLocked) {
+      const arenaCamX = Math.max(0, Math.min(Math.max(0, this.level.levelWidth - VIRTUAL_WIDTH), this.level.bossArenaX));
+      minX = arenaCamX + 8;
+      maxX = arenaCamX + VIRTUAL_WIDTH - p.w - 8;
+    }
     if (p.x < minX) {
       p.x = minX;
       p.vx = 0;
@@ -2950,7 +2968,12 @@ export class GameEngine {
       b.y = GROUND_Y - b.h;
       b.vy = 0;
     }
-    b.x = Math.max(this.level.bossArenaX + 16, Math.min(this.level.levelWidth - b.w - 20, b.x));
+    if (this.level.playableHero === 'rakhsh') {
+      b.x = Math.max(SLEEPING_ROSTAM_X + 20, Math.min(this.level.levelWidth - b.w - 16, b.x));
+    } else {
+      const arenaCamX = Math.max(0, Math.min(Math.max(0, this.level.levelWidth - VIRTUAL_WIDTH), this.level.bossArenaX));
+      b.x = Math.max(arenaCamX + 12, Math.min(arenaCamX + VIRTUAL_WIDTH - b.w - 12, b.x));
+    }
   }
 
   private executeBossAttack(): void {
@@ -3689,6 +3712,25 @@ export class GameEngine {
   }
 
   private updateCamera(dt: number): void {
+    const maxCamX = Math.max(0, this.level.levelWidth - VIRTUAL_WIDTH);
+
+    // Khan I (Rakhsh vs Shir-e Jiyan): smoothly track Rakhsh (biased slightly toward the Lion)
+    // across the full reedbed so Sleeping Rostam on the left and the Lion on the right NEVER sit in a blind spot!
+    if (this.level.playableHero === 'rakhsh') {
+      const pCenter = this.player.x + this.player.w / 2;
+      const bCenter = this.boss.x + this.boss.w / 2;
+      const focusX = this.boss.state !== 'ko' ? pCenter * 0.78 + bCenter * 0.22 : pCenter;
+      let targetCamX = focusX - VIRTUAL_WIDTH * 0.48;
+      // Guarantee Rakhsh itself always stays comfortably inside the visible viewport
+      const minKeepPlayer = pCenter - (VIRTUAL_WIDTH - 64);
+      const maxKeepPlayer = pCenter - 64;
+      targetCamX = Math.max(minKeepPlayer, Math.min(maxKeepPlayer, targetCamX));
+      targetCamX = Math.max(0, Math.min(maxCamX, targetCamX));
+      const lerp = 1 - Math.exp(-9.5 * dt);
+      this.cameraX += (targetCamX - this.cameraX) * lerp;
+      return;
+    }
+
     // Smooth facing look-ahead so mobile players see incoming enemies & ledges earlier
     const targetLookAhead = this.bossArenaLocked
       ? 0
@@ -3701,7 +3743,7 @@ export class GameEngine {
     if (this.bossArenaLocked) {
       targetCamX = this.level.bossArenaX;
     }
-    targetCamX = Math.max(0, Math.min(this.level.levelWidth - VIRTUAL_WIDTH, targetCamX));
+    targetCamX = Math.max(0, Math.min(maxCamX, targetCamX));
     const lerp = 1 - Math.exp(-8.5 * dt);
     this.cameraX += (targetCamX - this.cameraX) * lerp;
   }
