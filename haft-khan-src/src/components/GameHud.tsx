@@ -245,7 +245,7 @@ export const GameHud: React.FC<GameHudProps> = ({
                 <TouchRightActionPad
                   lang={lang}
                   flasks={hud.flasks}
-                  spiritReady={hud.spirit >= 50}
+                  spiritReady={hud.khan2Phase === 'track_ram' ? hud.spirit >= 15 : hud.spirit >= 50}
                   dodgeReady={hud.dodgeReady}
                   dodgeCooldownRatio={hud.dodgeCooldownRatio}
                   onTouchControl={onTouchControl}

@@ -44,6 +44,14 @@ const MAX_FLOATING_NUMBERS = 24;
 const MAX_AFTERIMAGES = 16;
 const ROSTAM_DODGE_COOLDOWN = 0.68;
 const MYTHIC_SPIRIT_COST = 50;
+const KHAN2_RAM_CHARGE_COST = 15;
+export const KHAN2_LEVEL_WIDTH = 3860;
+export const KHAN2_OASIS_START_X = 3240;
+export const KHAN2_OASIS_TRIGGER_X = 3260;
+export const KHAN2_OASIS_SPRING_X = 3420;
+export const KHAN2_OASIS_RAKHSH_X = 3500;
+export const KHAN2_OASIS_RAM_X = 3340;
+export const KHAN2_FOUNTAIN_XS = [1105, 1515, 2365, 2875] as const;
 
 export class GameEngine {
   public state: GameState = 'title';
@@ -83,6 +91,8 @@ export class GameEngine {
   public khan2Timer: number = 0;
   public ramTracks: RamTrackPoint[] = [];
   public rakhshWashed: boolean = false;
+  private ramCommandCooldown: number = 0;
+  private updraftCooldown: number = 0;
 
   // Roguelike Progression & Relics
   public relics: RelicDef[] = [];
@@ -285,6 +295,7 @@ export class GameEngine {
       auraRadius: 96,
       barkCooldown: 0,
       blessedFountains: 0,
+      anchored: false,
     };
   }
 
@@ -501,9 +512,12 @@ export class GameEngine {
         { id: 3, x: 1580, y: GROUND_Y - 38, vx: 0, vy: 0, w: 48, h: 38, facing: 1, state: 'idle', animTime: 0.5, snareTimer: 0 },
       ];
     } else if (this.level.mechanicId === 'oasis_spring') {
-      this.player.desertHeat = 22;
+      this.buildKhan2Course();
+      this.player.desertHeat = 20;
+      this.ramCommandCooldown = 0;
+      this.updraftCooldown = 0;
       this.onagers = [
-        { id: 1, x: 2080, y: GROUND_Y - 38, vx: 0, vy: 0, w: 48, h: 38, facing: -1, state: 'idle', animTime: 0, snareTimer: 0 },
+        { id: 1, x: KHAN2_OASIS_RAKHSH_X + 180, y: GROUND_Y - 38, vx: 0, vy: 0, w: 48, h: 38, facing: -1, state: 'idle', animTime: 0, snareTimer: 0 },
       ];
     }
     this.mechanicBanner =
@@ -941,7 +955,18 @@ export class GameEngine {
 
     // Passive spirit regeneration (boosted by Farr-e Izadi relic & Ram Sanctuary)
     const inRamShelter = this.isPlayerInRamSanctuary();
-    const spiritRegen = (this.hasRelic('farr_izadi') ? 5.2 : 3.2) + (inRamShelter ? 3.5 : 0);
+    if (this.ramCommandCooldown > 0) this.ramCommandCooldown = Math.max(0, this.ramCommandCooldown - dt);
+    if (this.updraftCooldown > 0) this.updraftCooldown = Math.max(0, this.updraftCooldown - dt);
+    const khan2PuzzleRegen =
+      this.level.mechanicId === 'oasis_spring' && this.khan2Phase === 'track_ram'
+        ? inRamShelter
+          ? 14
+          : 7.5
+        : 0;
+    const spiritRegen =
+      khan2PuzzleRegen > 0
+        ? khan2PuzzleRegen
+        : (this.hasRelic('farr_izadi') ? 5.2 : 3.2) + (inRamShelter ? 3.5 : 0);
     p.spirit = Math.min(p.maxSpirit, p.spirit + dt * spiritRegen);
 
     // Khan II Thirst Survival vs standard cooling
@@ -1240,11 +1265,13 @@ export class GameEngine {
     if (
       this.level.mechanicId === 'oasis_spring' &&
       p.attackBufferTimer > 0 &&
-      (this.khan2Phase === 'oasis_wash' || this.khan2Phase === 'oasis_hunt')
+      (this.khan2Phase === 'track_ram' || this.khan2Phase === 'oasis_wash' || this.khan2Phase === 'oasis_hunt')
     ) {
       p.attackBufferTimer = 0;
       if (moveDir !== 0) p.facing = moveDir as 1 | -1;
-      if (this.khan2Phase === 'oasis_wash') {
+      if (this.khan2Phase === 'track_ram') {
+        this.commandRamRecallOrAnchor();
+      } else if (this.khan2Phase === 'oasis_wash') {
         this.washRakhshAtOasis();
       } else if (p.mythicCooldown <= 0) {
         this.fireOasisBowArrow();
@@ -1329,7 +1356,10 @@ export class GameEngine {
     if (
       input.mythicJustPressed &&
       p.mythicCooldown <= 0 &&
-      (p.spirit >= MYTHIC_SPIRIT_COST ||
+      (p.spirit >=
+        (this.level.mechanicId === 'oasis_spring' && this.khan2Phase === 'track_ram'
+          ? KHAN2_RAM_CHARGE_COST
+          : MYTHIC_SPIRIT_COST) ||
         nearLantern ||
         this.level.mechanicId === 'zabol_hunt' ||
         this.level.playableHero === 'rakhsh' ||
@@ -1499,20 +1529,233 @@ export class GameEngine {
     }
   }
 
+  /**
+   * Revamped Level-4 Khan II Desert Gauntlet (3,860px):
+   * 4 escalating environmental puzzles built around active Celestial Ram synergy:
+   * - Trial 1: Mirage Chasm + Sandstone Monolith smash ([K] Ram Charge)
+   * - Trial 2: Split-Level Scorching Sea + Thermal Vent Purification -> Turquoise Wind Updrafts
+   * - Trial 3: Anchor-Climb ([J]) + High Sky-Bridge Relay while Ram charges underneath
+   * - Trial 4: Rhythmic Solar Geysers + Collapsed Archway Domino Mirage Climax -> Miraculous Oasis
+   */
+  private buildKhan2Course(): void {
+    const platforms: PlatformDef[] = [
+      // ACT 0: Scorching March & Prayer Collapse (x=0..755)
+      { x: 0, y: GROUND_Y, w: 755, h: 50, kind: 'solid' },
+      { x: 265, y: GROUND_Y - 36, w: 76, h: 10, kind: 'oneway' },
+
+      // TRIAL 1 (x=755..1230): Mirage Chasm & First Cracked Sandstone Monolith
+      { x: 795, y: GROUND_Y - 38, w: 68, h: 12, kind: 'mirage' },
+      { x: 910, y: GROUND_Y - 68, w: 70, h: 12, kind: 'mirage' },
+      { x: 1005, y: GROUND_Y, w: 225, h: 50, kind: 'solid' },
+      { x: 1052, y: GROUND_Y - 84, w: 22, h: 84, kind: 'barricade' },
+
+      // TRIAL 2 (x=1230..1860): Split-Level Scorching Sea & Purified Thermal Updrafts
+      { x: 1295, y: GROUND_Y, w: 92, h: 50, kind: 'solid' },
+      { x: 1445, y: GROUND_Y, w: 115, h: 50, kind: 'solid' },
+      { x: 1460, y: GROUND_Y - 84, w: 22, h: 84, kind: 'barricade' },
+      { x: 1248, y: GROUND_Y - 44, w: 72, h: 10, kind: 'oneway' },
+      { x: 1358, y: GROUND_Y - 82, w: 72, h: 12, kind: 'mirage' },
+      { x: 1470, y: GROUND_Y - 82, w: 68, h: 10, kind: 'oneway' },
+      { x: 1578, y: GROUND_Y - 62, w: 76, h: 12, kind: 'mirage' },
+      { x: 1690, y: GROUND_Y, w: 170, h: 50, kind: 'solid' },
+
+      // TRIAL 3 (x=1860..2500): Anchor-Climb & High Sky-Bridge Relay
+      { x: 1755, y: GROUND_Y - 44, w: 66, h: 12, kind: 'mirage' },
+      { x: 1852, y: GROUND_Y - 86, w: 68, h: 12, kind: 'mirage' },
+      { x: 1945, y: GROUND_Y - 86, w: 110, h: 14, kind: 'oneway' },
+      { x: 1860, y: GROUND_Y, w: 175, h: 50, kind: 'solid' },
+      { x: 1995, y: GROUND_Y - 84, w: 22, h: 84, kind: 'barricade' },
+      { x: 2092, y: GROUND_Y - 86, w: 74, h: 12, kind: 'mirage' },
+      { x: 2204, y: GROUND_Y - 62, w: 78, h: 12, kind: 'mirage' },
+      { x: 2145, y: GROUND_Y, w: 64, h: 50, kind: 'solid' },
+      { x: 2325, y: GROUND_Y, w: 175, h: 50, kind: 'solid' },
+
+      // TRIAL 4 (x=2500..3255): Shifting Mirage Gauntlet & Collapsed Archway Finale
+      { x: 2545, y: GROUND_Y - 42, w: 68, h: 12, kind: 'mirage' },
+      { x: 2630, y: GROUND_Y, w: 78, h: 50, kind: 'solid' },
+      { x: 2652, y: GROUND_Y - 78, w: 66, h: 10, kind: 'oneway' },
+      { x: 2745, y: GROUND_Y - 46, w: 64, h: 12, kind: 'mirage' },
+      { x: 2835, y: GROUND_Y, w: 115, h: 50, kind: 'solid' },
+      { x: 2920, y: GROUND_Y - 84, w: 22, h: 84, kind: 'barricade' },
+      { x: 2985, y: GROUND_Y - 36, w: 60, h: 12, kind: 'mirage' },
+      { x: 3082, y: GROUND_Y - 66, w: 60, h: 12, kind: 'mirage' },
+      { x: 3086, y: GROUND_Y, w: 50, h: 50, kind: 'solid' },
+      { x: 3168, y: GROUND_Y - 36, w: 56, h: 12, kind: 'mirage' },
+
+      // ACT V: Miraculous Oasis Spring & Lush Meadow (x=3255..3860)
+      { x: 3255, y: GROUND_Y, w: 605, h: 50, kind: 'solid' },
+    ];
+
+    const hazards: HazardDef[] = [
+      // Quicksand chasms between solid islands
+      { x: 755, y: GROUND_Y + 6, w: 250, h: 42, kind: 'quicksand' },
+      { x: 1230, y: GROUND_Y + 6, w: 65, h: 42, kind: 'quicksand' },
+      { x: 1387, y: GROUND_Y + 6, w: 58, h: 42, kind: 'quicksand' },
+      { x: 1560, y: GROUND_Y + 6, w: 130, h: 42, kind: 'quicksand' },
+      { x: 2035, y: GROUND_Y + 6, w: 110, h: 42, kind: 'quicksand' },
+      { x: 2209, y: GROUND_Y + 6, w: 116, h: 42, kind: 'quicksand' },
+      { x: 2500, y: GROUND_Y + 6, w: 130, h: 42, kind: 'quicksand' },
+      { x: 2708, y: GROUND_Y + 6, w: 127, h: 42, kind: 'quicksand' },
+      { x: 2950, y: GROUND_Y + 6, w: 136, h: 42, kind: 'quicksand' },
+      { x: 3136, y: GROUND_Y + 6, w: 119, h: 42, kind: 'quicksand' },
+
+      // Desert Thermal Vents (Rhythmic heat geysers — Ram purifies them into Turquoise Wind Updrafts!)
+      { x: 1326, y: GROUND_Y - 12, w: 30, h: 14, kind: 'lava_vent' },
+      { x: 1894, y: GROUND_Y - 12, w: 30, h: 14, kind: 'lava_vent' },
+      { x: 2162, y: GROUND_Y - 12, w: 30, h: 14, kind: 'lava_vent' },
+      { x: 2654, y: GROUND_Y - 12, w: 30, h: 14, kind: 'lava_vent' },
+      { x: 3096, y: GROUND_Y - 12, w: 30, h: 14, kind: 'lava_vent' },
+    ];
+
+    const props: StagePropDef[] = [
+      { x: 220, y: GROUND_Y, kind: 'desert_cairn' },
+      { x: 540, y: GROUND_Y, kind: 'desert_cairn' },
+      { x: KHAN2_FOUNTAIN_XS[0], y: GROUND_Y, kind: 'oasis_fountain' },
+      { x: KHAN2_FOUNTAIN_XS[1], y: GROUND_Y, kind: 'oasis_fountain' },
+      { x: 1498, y: GROUND_Y - 104, kind: 'pomegranate_pickup' },
+      { x: 1730, y: GROUND_Y, kind: 'desert_cairn' },
+      { x: 2177, y: GROUND_Y - 122, kind: 'pomegranate_pickup' },
+      { x: KHAN2_FOUNTAIN_XS[2], y: GROUND_Y, kind: 'oasis_fountain' },
+      { x: KHAN2_FOUNTAIN_XS[3], y: GROUND_Y, kind: 'oasis_fountain' },
+      { x: 3290, y: GROUND_Y, kind: 'cypress' },
+      { x: KHAN2_OASIS_SPRING_X, y: GROUND_Y, kind: 'oasis_spring_pool' },
+      { x: 3580, y: GROUND_Y, kind: 'cypress' },
+      { x: 3760, y: GROUND_Y, kind: 'cypress' },
+    ];
+
+    this.level = {
+      ...this.level,
+      levelWidth: KHAN2_LEVEL_WIDTH,
+      bossArenaX: KHAN2_LEVEL_WIDTH - 480,
+      platforms,
+      hazards,
+      props,
+    };
+    this.platforms = platforms.map((pl) => ({ ...pl }));
+    this.props = props.map((pr) => ({ ...pr }));
+  }
+
+  /**
+   * Returns 0..1 stability for Mirage platforms in Khan II so renderer can pulse/flicker
+   * cleanly during the last ~1.4s before a crystallized Mirage dissolves back into mist.
+   */
+  public getMirageStability(plat: PlatformDef): number {
+    if (plat.kind !== 'mirage') return 1;
+    const platCenter = plat.x + plat.w / 2;
+    let best = 0;
+
+    if (this.player.mythicActiveTimer > 0) {
+      best = Math.max(best, Math.min(1, this.player.mythicActiveTimer / 1.4));
+    }
+    if (this.ram.active) {
+      const ramCenter = this.ram.x + this.ram.w / 2;
+      if (Math.abs(ramCenter - platCenter) <= 130) {
+        best = 1;
+      }
+    }
+    for (const tr of this.ramTracks) {
+      if (Math.abs(tr.x - platCenter) <= 105) {
+        best = Math.max(best, Math.min(1, tr.life / 1.6));
+      }
+    }
+    return best;
+  }
+
+  /**
+   * Khan II Desert Thermal Vent state:
+   * - If the Celestial Ram is within 105px or recently charged across (track within 72px),
+   *   its Yazdani aura purifies the vent into a safe, high-launching Turquoise Wind Updraft!
+   * - Otherwise cycles rhythmically (2.8s): dormant -> telegraph -> erupting.
+   */
+  public getThermalVentState(haz: HazardDef): 'dormant' | 'telegraph' | 'erupting' | 'updraft' {
+    if (this.level.mechanicId !== 'oasis_spring' || haz.kind !== 'lava_vent') {
+      return 'erupting';
+    }
+    const cx = haz.x + haz.w / 2;
+    if (this.ram.active) {
+      const ramCenter = this.ram.x + this.ram.w / 2;
+      if (Math.abs(ramCenter - cx) <= 105) {
+        return 'updraft';
+      }
+    }
+    if (this.ramTracks.some((tr) => Math.abs(tr.x - cx) <= 72 && tr.life > 0.3)) {
+      return 'updraft';
+    }
+    const phase = ((this.worldTime + haz.x * 0.009) % 2.8) / 2.8;
+    if (phase < 0.50) return 'dormant';
+    if (phase < 0.72) return 'telegraph';
+    return 'erupting';
+  }
+
+  private commandRamRecallOrAnchor(): void {
+    const p = this.player;
+    const ram = this.ram;
+    if (!ram.active || this.khan2Phase !== 'track_ram' || this.ramCommandCooldown > 0) return;
+    if (ram.state === 'charge') return;
+
+    this.ramCommandCooldown = 0.35;
+    const pCenter = p.x + p.w / 2;
+    const ramCenter = ram.x + ram.w / 2;
+    const dist = Math.abs(ramCenter - pCenter);
+
+    if (dist <= 86) {
+      ram.anchored = !ram.anchored;
+      ram.vx = 0;
+      ram.state = 'cry';
+      ram.stateTimer = 0.36;
+      if (ram.anchored) {
+        soundEngine.playPickup();
+        this.spawnParticles(ramCenter, GROUND_Y - 12, 16, '#fde047', 95, -55, 2);
+        this.showBanner('RAM ANCHORED — MIRAGE & UPDRAFT AURA LOCKED!');
+      } else {
+        soundEngine.playJump();
+        this.spawnParticles(ramCenter, GROUND_Y - 12, 12, '#67e8f9', 80, -45, 2);
+        this.showBanner('RAM RELEASED — FOLLOWING ROSTAM');
+      }
+      return;
+    }
+
+    // Recall Ram briskly toward Rostam (leaping over pits if needed, stopping only at unbroken barriers)
+    ram.anchored = false;
+    const dir = (pCenter >= ramCenter ? 1 : -1) as 1 | -1;
+    ram.facing = dir;
+    const barrierBetween = this.platforms.find(
+      (pl) =>
+        pl.kind === 'barricade' &&
+        pl.x > Math.min(ramCenter, pCenter) &&
+        pl.x < Math.max(ramCenter, pCenter)
+    );
+    if (barrierBetween) {
+      ram.state = 'cry';
+      ram.stateTimer = 0.4;
+      soundEngine.playBossTelegraph();
+      this.showBanner('SANDSTONE MONOLITH BLOCKS RAM! PRESS [K] TO SHATTER IT');
+      return;
+    }
+
+    ram.state = 'leap';
+    ram.vy = -295;
+    ram.chargeTargetX = pCenter;
+    soundEngine.playJump();
+    this.spawnParticles(ramCenter, GROUND_Y - 8, 12, '#22d3ee', 80, -65, 2);
+    this.showBanner('CELESTIAL RAM LEAPS TO YOUR SIDE!');
+  }
+
   private washRakhshAtOasis(): void {
     const p = this.player;
     if (this.rakhshWashed || this.khan2Phase !== 'oasis_wash') return;
-    if (Math.abs(p.x + p.w / 2 - 1875) > 95) {
+    const springCenter = KHAN2_OASIS_SPRING_X + 35;
+    if (Math.abs(p.x + p.w / 2 - springCenter) > 105) {
       this.showBanner('MOVE BESIDE RAKHSH & OASIS SPRING [J / K]!');
       return;
     }
-    const rakhshX = 1918;
+    const rakhshX = KHAN2_OASIS_RAKHSH_X;
     this.rakhshWashed = true;
     this.khan2Phase = 'oasis_hunt';
     this.khan2Timer = 0.72;
     p.facing = p.x + p.w / 2 <= rakhshX ? 1 : -1;
     if (Math.abs(p.x + p.w / 2 - rakhshX) < 26) {
-      p.x = 1872;
+      p.x = KHAN2_OASIS_RAKHSH_X - 46;
       p.facing = 1;
     }
     p.desertHeat = 0;
@@ -1605,7 +1848,7 @@ export class GameEngine {
         this.dialogueQueue = [];
         this.activeDialogue = null;
         this.queueDialogue([KHAN2_DIALOGUES.ramAppear]);
-        this.showBanner('FOLLOW THE RAM & TURQUOISE TRACKS [K] →');
+        this.showBanner('COMMAND RAM: [K] CHARGE BARRIERS & MIRAGES · [J] CALL / ANCHOR');
       }
       return;
     }
@@ -1621,7 +1864,8 @@ export class GameEngine {
       if (onTrail) {
         p.desertHeat = Math.max(18, p.desertHeat - dt * 26 * sorushBonus);
       } else {
-        p.desertHeat = Math.min(100, p.desertHeat + dt * (this.hasRelic('sorush_whisper') ? 13 : 18.5));
+        const lateHeatScale = p.x > 2450 ? 1.2 : 1.0;
+        p.desertHeat = Math.min(100, p.desertHeat + dt * (this.hasRelic('sorush_whisper') ? 13 : 18.5) * lateHeatScale);
         if (p.desertHeat >= 75 && Math.random() < dt * 8) {
           this.spawnParticles(pCenter, p.y + 4, 1, '#f97316', 20, -25, 2);
         }
@@ -1632,17 +1876,18 @@ export class GameEngine {
         }
       }
 
-      if (p.x >= 1690) {
+      if (p.x >= KHAN2_OASIS_TRIGGER_X) {
         this.khan2Phase = 'oasis_wash';
         p.desertHeat = 0;
         p.hp = p.maxHp;
-        this.ram.waypointIndex = 8;
-        this.ram.x = 1765;
+        this.ram.anchored = false;
+        this.ram.x = KHAN2_OASIS_RAM_X;
+        this.ram.y = GROUND_Y - this.ram.h;
         this.ram.state = 'idle';
         this.ram.facing = 1;
         soundEngine.playFanfare(true);
-        this.spawnParticles(1840, GROUND_Y - 28, 36, '#22d3ee', 160, 120, 3);
-        this.spawnParticles(1840, GROUND_Y - 20, 24, '#4ade80', 140, 100, 2);
+        this.spawnParticles(KHAN2_OASIS_SPRING_X, GROUND_Y - 28, 36, '#22d3ee', 160, 120, 3);
+        this.spawnParticles(KHAN2_OASIS_SPRING_X, GROUND_Y - 20, 24, '#4ade80', 140, 100, 2);
         this.dialogueQueue = [];
         this.activeDialogue = null;
         this.queueDialogue([KHAN2_DIALOGUES.oasisReached]);
@@ -1653,8 +1898,8 @@ export class GameEngine {
 
     if (this.khan2Phase === 'oasis_wash' || this.khan2Phase === 'oasis_hunt') {
       p.desertHeat = 0;
-      if (p.x < 1625) {
-        p.x = 1625;
+      if (p.x < KHAN2_OASIS_START_X) {
+        p.x = KHAN2_OASIS_START_X;
         p.vx = Math.max(0, p.vx);
       }
       this.khan2Timer = Math.max(0, this.khan2Timer - dt);
@@ -1663,16 +1908,16 @@ export class GameEngine {
         const o = this.onagers[0];
         o.animTime += dt;
         o.state = 'run';
-        if (o.vx === 0) o.vx = -115;
+        if (o.vx === 0) o.vx = -125;
         o.x += o.vx * dt;
-        if (o.x <= 1985) {
-          o.x = 1985;
+        if (o.x <= KHAN2_OASIS_RAKHSH_X + 65) {
+          o.x = KHAN2_OASIS_RAKHSH_X + 65;
           o.facing = 1;
-          o.vx = 115;
-        } else if (o.x >= 2250) {
-          o.x = 2250;
+          o.vx = 125;
+        } else if (o.x >= KHAN2_LEVEL_WIDTH - 80) {
+          o.x = KHAN2_LEVEL_WIDTH - 80;
           o.facing = -1;
-          o.vx = -115;
+          o.vx = -125;
         }
       }
       return;
@@ -1713,17 +1958,7 @@ export class GameEngine {
       return false;
     }
     if (plat.kind === 'mirage') {
-      const platCenter = plat.x + plat.w / 2;
-      if (this.player.mythicActiveTimer > 0) {
-        return true;
-      }
-      if (this.ram.active) {
-        const ramCenter = this.ram.x + this.ram.w / 2;
-        if (Math.abs(ramCenter - platCenter) <= 145) {
-          return true;
-        }
-      }
-      return this.ramTracks.some((tr) => Math.abs(tr.x - platCenter) <= 95);
+      return this.getMirageStability(plat) > 0;
     }
     if (plat.kind === 'glamour') {
       return this.player.mythicActiveTimer > 0;
@@ -1731,10 +1966,27 @@ export class GameEngine {
     return true;
   }
 
+  private awakenNearbyKhan2Fountains(ramCenter: number): void {
+    for (let idx = 0; idx < KHAN2_FOUNTAIN_XS.length; idx++) {
+      if ((this.ram.blessedFountains & (1 << idx)) !== 0) continue;
+      const fx = KHAN2_FOUNTAIN_XS[idx];
+      if (Math.abs(ramCenter - fx) <= 44) {
+        this.ram.blessedFountains |= 1 << idx;
+        this.player.desertHeat = Math.max(0, this.player.desertHeat - 45);
+        this.player.spirit = Math.min(this.player.maxSpirit, this.player.spirit + 30);
+        this.score += 150;
+        this.bestScore = Math.max(this.bestScore, this.score);
+        soundEngine.playPickup();
+        this.spawnParticles(fx, GROUND_Y - 22, 24, '#67e8f9', 120, -90, 2);
+        this.spawnParticles(fx, GROUND_Y - 18, 12, '#fde047', 90, -70, 2);
+        this.showBanner('SUN-FOUNTAIN AWAKENED — HEAT COOLED!');
+      }
+    }
+  }
+
   private updateRamGuardian(dt: number): void {
     const ram = this.ram;
     const p = this.player;
-    const waypoints = [750, 915, 960, 1110, 1275, 1340, 1470, 1635, 1775];
     ram.animTime += dt;
     if (ram.barkCooldown > 0) ram.barkCooldown = Math.max(0, ram.barkCooldown - dt);
 
@@ -1744,7 +1996,8 @@ export class GameEngine {
       this.khan2Phase === 'oasis_oath'
     ) {
       ram.vx = 0;
-      ram.x = 1765;
+      ram.anchored = false;
+      ram.x = KHAN2_OASIS_RAM_X;
       ram.y = GROUND_Y - ram.h;
       ram.facing = 1;
       ram.state = 'idle';
@@ -1753,81 +2006,94 @@ export class GameEngine {
 
     const pCenter = p.x + p.w / 2;
     const ramCenter = ram.x + ram.w / 2;
+    const trackLife = ram.state === 'charge' ? 6.2 : 5.2;
     if (
       this.ramTracks.length === 0 ||
-      Math.abs(this.ramTracks[this.ramTracks.length - 1].x - ramCenter) >= 28
+      Math.abs(this.ramTracks[this.ramTracks.length - 1].x - ramCenter) >= 26
     ) {
-      this.ramTracks.push({ x: ramCenter, y: GROUND_Y, life: 8.5 });
+      this.ramTracks.push({ x: ramCenter, y: GROUND_Y, life: trackLife });
     }
+    this.awakenNearbyKhan2Fountains(ramCenter);
 
     if (ram.state === 'charge') {
+      ram.anchored = false;
       ram.stateTimer -= dt;
       const dxCharge = ram.chargeTargetX - ramCenter;
       const stepDir = Math.abs(dxCharge) > 8 ? (Math.sign(dxCharge) as 1 | -1) : ram.facing;
       ram.facing = stepDir;
-      ram.vx = stepDir * 330;
+      ram.vx = stepDir * 355;
       ram.x += ram.vx * dt;
       ram.y = GROUND_Y - ram.h;
-      ram.x = Math.max(16, Math.min(this.level.levelWidth - ram.w - 16, ram.x));
+      ram.x = Math.max(20, Math.min(this.level.levelWidth - ram.w - 20, ram.x));
 
-      if (Math.random() < dt * 28) {
-        this.spawnParticles(ram.x + ram.w / 2, ram.y + ram.h / 2, 2, '#25b0c4', 85, -35, 2);
+      if (Math.random() < dt * 32) {
+        this.spawnParticles(ram.x + ram.w / 2, ram.y + ram.h / 2, 2, '#67e8f9', 95, -40, 2);
       }
 
-      for (const e of this.enemies) {
-        if (e.state === 'ko' || e.hitFlashTimer > 0) continue;
-        if (this.overlaps(ram.x - 6, ram.y - 6, ram.w + 12, ram.h + 12, e.x, e.y, e.w, e.h)) {
-          e.shieldBroken = true;
-          e.state = 'stunned';
-          e.stateTimer = 1.8;
-          this.damageEnemy(e, 24, ram.facing * 150);
+      // Shatter Cracked Sandstone Monoliths (barricades) in the Ram's path!
+      let smashedBarrier = false;
+      this.platforms = this.platforms.filter((plat) => {
+        if (plat.kind !== 'barricade') return true;
+        if (!this.overlaps(ram.x - 10, ram.y - 24, ram.w + 20, ram.h + 28, plat.x, plat.y, plat.w, plat.h)) {
+          return true;
         }
+        smashedBarrier = true;
+        this.spawnParticles(plat.x + plat.w / 2, plat.y + plat.h * 0.5, 26, '#d4a243', 165, 145, 3);
+        this.spawnParticles(plat.x + plat.w / 2, plat.y + plat.h * 0.4, 16, '#67e8f9', 140, 120, 2);
+        return false;
+      });
+      if (smashedBarrier) {
+        this.hitstopTimer = 0.045;
+        this.addTrauma(0.38);
+        soundEngine.playShieldBreak();
+        hapticsEngine.trigger('hitHeavy');
+        this.score += 120;
+        this.bestScore = Math.max(this.bestScore, this.score);
+        this.showBanner('CELESTIAL RAM SHATTERED THE SANDSTONE MONOLITH!');
       }
 
-      if (this.bossArenaLocked && this.boss.state !== 'ko') {
-        const b = this.boss;
-        if (
-          (b.veiled || b.cloneX !== null || b.hitReactTimer <= 0) &&
-          this.overlaps(ram.x - 6, ram.y - 6, ram.w + 12, ram.h + 12, b.x, b.y, b.w, b.h)
-        ) {
-          b.veiled = false;
-          b.cloneX = null;
-          b.state = 'stunned';
-          b.stateTimer = 2.2;
-          this.damageBoss(28);
-          this.showBanner('CELESTIAL RAM SHATTERED THE MIRAGE VEIL!');
-        }
-      }
+      // Awaken fountains along charge path
+      this.awakenNearbyKhan2Fountains(ram.x + ram.w / 2);
 
+      // Keep gliding over quicksand pits until reaching solid desert ground
       const overPit = this.level.hazards.some(
         (h) => h.kind === 'quicksand' && ram.x + ram.w > h.x - 4 && ram.x < h.x + h.w + 4
       );
-      if (overPit && Math.abs(ram.chargeTargetX - (ram.x + ram.w / 2)) < 24) {
-        ram.chargeTargetX += ram.facing * 60;
+      if (overPit && Math.abs(ram.chargeTargetX - (ram.x + ram.w / 2)) < 28) {
+        ram.chargeTargetX += ram.facing * 75;
       }
-      if (!overPit && (ram.stateTimer <= 0 || Math.abs(ram.chargeTargetX - (ram.x + ram.w / 2)) < 14)) {
+      if (!overPit && (ram.stateTimer <= 0 || Math.abs(ram.chargeTargetX - (ram.x + ram.w / 2)) < 16)) {
         ram.state = 'idle';
-        ram.stateTimer = 0.5;
+        ram.stateTimer = 0.4;
         ram.vx = 0;
-        while (ram.waypointIndex < waypoints.length - 1 && ram.x > waypoints[ram.waypointIndex]) {
-          ram.waypointIndex += 1;
-        }
       }
       return;
     }
 
     if (ram.state === 'leap') {
-      ram.vx = ram.facing * 235;
+      const dxLeap = (ram.chargeTargetX || pCenter) - ramCenter;
+      const leapDir = Math.abs(dxLeap) > 12 ? (Math.sign(dxLeap) as 1 | -1) : ram.facing;
+      ram.facing = leapDir;
+      ram.vx = leapDir * Math.min(285, Math.max(175, Math.abs(dxLeap) * 2.1));
       ram.vy += GRAVITY * dt;
       ram.x += ram.vx * dt;
       ram.y += ram.vy * dt;
+      ram.x = Math.max(20, Math.min(this.level.levelWidth - ram.w - 20, ram.x));
       if (ram.y + ram.h >= GROUND_Y) {
         ram.y = GROUND_Y - ram.h;
         ram.vy = 0;
         ram.vx = 0;
-        ram.state = 'idle';
-        ram.stateTimer = 0.35;
-        this.spawnParticles(ram.x + ram.w / 2, GROUND_Y, 8, '#d4a243', 60, -80, 2);
+        // If landing directly above a quicksand pit, hop once more toward target!
+        const landedOverPit = this.level.hazards.some(
+          (h) => h.kind === 'quicksand' && ram.x + ram.w > h.x + 2 && ram.x < h.x + h.w - 2
+        );
+        if (landedOverPit) {
+          ram.vy = -260;
+        } else {
+          ram.state = 'idle';
+          ram.stateTimer = 0.3;
+          this.spawnParticles(ram.x + ram.w / 2, GROUND_Y, 8, '#67e8f9', 60, -80, 2);
+        }
       }
       return;
     }
@@ -1840,94 +2106,98 @@ export class GameEngine {
       }
       if (ram.stateTimer <= 0) {
         ram.state = 'idle';
-        ram.stateTimer = 0.3;
+        ram.stateTimer = 0.25;
       }
       return;
     }
 
-    // Escort & Waypoint Progression across Khan II
-    if (this.bossArenaLocked) {
-      const desiredX = Math.max(
-        this.level.bossArenaX + 26,
-        Math.min(this.level.levelWidth - ram.w - 36, p.facing === 1 ? p.x - 56 : p.x + p.w + 28)
-      );
-      const dxArena = desiredX - ram.x;
-      if (Math.abs(dxArena) > 18) {
-        ram.facing = Math.sign(dxArena) as 1 | -1;
-        ram.vx = ram.facing * 88;
-        ram.x += ram.vx * dt;
-        ram.state = 'walk';
-      } else {
-        ram.vx = 0;
-        ram.facing = (this.boss.x >= ram.x ? 1 : -1) as 1 | -1;
-        ram.state = 'idle';
-      }
-      ram.y = GROUND_Y - ram.h;
-      return;
-    }
-
-    // Advance pit-edge waypoints once Rostam approaches each Mirage ravine
-    if (ram.waypointIndex === 0 && pCenter >= 690) {
-      ram.waypointIndex = 1;
-      ram.facing = 1;
-      ram.state = 'leap';
-      ram.vy = -315;
-      this.spawnParticles(ramCenter, GROUND_Y, 8, '#22d3ee', 55, -70, 2);
-      return;
-    }
-    if (ram.waypointIndex === 3 && pCenter >= 1065) {
-      ram.waypointIndex = 4;
-      ram.facing = 1;
-      ram.state = 'leap';
-      ram.vy = -315;
-      this.spawnParticles(ramCenter, GROUND_Y, 8, '#22d3ee', 55, -70, 2);
-      return;
-    }
-    if (ram.waypointIndex === 6 && pCenter >= 1425) {
-      ram.waypointIndex = 7;
-      ram.facing = 1;
-      ram.state = 'leap';
-      ram.vy = -315;
-      this.spawnParticles(ramCenter, GROUND_Y, 8, '#22d3ee', 55, -70, 2);
-      return;
-    }
-
-    const targetWp = waypoints[Math.min(ram.waypointIndex, waypoints.length - 1)];
-    const dxWp = targetWp - ram.x;
-
-    // Wait at current waypoint or if Rostam falls behind the trail
-    const playerLaggingBehind = pCenter < ramCenter - 82;
-    if (playerLaggingBehind) {
+    // Anchored Mode ([J]): Hold Sanctuary Dome, Mirage crystallization & Updraft purification locked in place!
+    if (ram.anchored) {
       ram.vx = 0;
-      ram.facing = -1;
-      ram.state = 'look_back';
-      if (ram.barkCooldown <= 0) {
-        ram.barkCooldown = 4.5;
-        this.spawnBark(
-          ramCenter,
-          ram.y - 12,
-          'Follow my turquoise tracks, Hero!',
-          'ردپای فیروزه‌ای مرا گم مکن، پهلوان!',
-          true
-        );
+      ram.y = GROUND_Y - ram.h;
+      ram.facing = pCenter < ramCenter ? -1 : 1;
+      ram.state = 'idle';
+      if (Math.random() < dt * 8) {
+        this.spawnParticles(ramCenter + (Math.random() - 0.5) * 26, GROUND_Y - 4, 1, '#fde047', 22, -32, 2);
       }
-    } else if (Math.abs(dxWp) > 6) {
-      const speed = pCenter > ramCenter ? 124 : 98;
-      ram.facing = Math.sign(dxWp) as 1 | -1;
-      ram.vx = ram.facing * speed;
-      ram.x += ram.vx * dt;
-      ram.state = 'walk';
+      return;
+    }
+
+    // Active Puzzle Companion Escort: stay ~54px ahead of Rostam's facing on reachable solid ground,
+    // stopping cleanly at pit cliffs & unbroken Sandstone Monoliths so the player solves each puzzle!
+    const desiredX = Math.max(
+      48,
+      Math.min(KHAN2_OASIS_RAM_X, pCenter + p.facing * 52 - ram.w / 2)
+    );
+    const dxGoal = desiredX - ram.x;
+
+    if (Math.abs(dxGoal) > 10) {
+      const dir = (Math.sign(dxGoal) as 1 | -1);
+      const speed = Math.abs(dxGoal) > 130 ? 155 : 112;
+      const nextX = ram.x + dir * speed * dt;
+      const probeX = dir > 0 ? nextX + ram.w + 6 : nextX - 6;
+
+      // Check if an unbroken Sandstone Monolith blocks the Ram
+      const blockedByBarrier = this.platforms.some(
+        (pl) =>
+          pl.kind === 'barricade' &&
+          this.overlaps(nextX - 4, GROUND_Y - ram.h, ram.w + 8, ram.h, pl.x, pl.y, pl.w, pl.h)
+      );
+
+      // Check if a quicksand pit lies directly ahead
+      const pitAhead = this.level.hazards.find(
+        (h) => h.kind === 'quicksand' && probeX >= h.x && probeX <= h.x + h.w
+      );
+
+      if (blockedByBarrier) {
+        ram.vx = 0;
+        ram.facing = dir;
+        ram.state = 'look_back';
+        if (ram.barkCooldown <= 0 && Math.abs(pCenter - ramCenter) < 170) {
+          ram.barkCooldown = 5.0;
+          this.spawnBark(
+            ramCenter,
+            ram.y - 12,
+            'Command me [K] to shatter the stone!',
+            'فرمان ده تا این صخره را درهم بشکنم!',
+            true
+          );
+        }
+      } else if (pitAhead) {
+        // Automatically leap small pits (<= 75px) when Rostam crosses; wait at wide puzzle chasms so player uses [K] Charge!
+        const playerCrossedPit = dir > 0 ? pCenter > pitAhead.x + pitAhead.w * 0.5 : pCenter < pitAhead.x + pitAhead.w * 0.5;
+        if (pitAhead.w <= 75 || playerCrossedPit) {
+          ram.facing = dir;
+          ram.state = 'leap';
+          ram.vy = -295;
+          ram.chargeTargetX = dir > 0 ? pitAhead.x + pitAhead.w + 26 : pitAhead.x - 26;
+          this.spawnParticles(ramCenter, GROUND_Y, 8, '#22d3ee', 55, -70, 2);
+          return;
+        } else {
+          ram.vx = 0;
+          ram.facing = pCenter < ramCenter ? -1 : 1;
+          ram.state = 'look_back';
+          if (ram.barkCooldown <= 0 && Math.abs(pCenter - ramCenter) < 130) {
+            ram.barkCooldown = 5.5;
+            this.spawnBark(
+              ramCenter,
+              ram.y - 12,
+              'Send me across [K] to light the Mirages!',
+              'با فنّ یزدانی مرا بتازان تا سراب‌ها پدیدار شوند!',
+              true
+            );
+          }
+        }
+      } else {
+        ram.facing = dir;
+        ram.vx = dir * speed;
+        ram.x = nextX;
+        ram.state = 'walk';
+      }
     } else {
       ram.vx = 0;
-      // Advance along non-pit waypoints automatically once Rostam closes distance
-      const isPitStop = ram.waypointIndex === 0 || ram.waypointIndex === 3 || ram.waypointIndex === 6;
-      if (!isPitStop && ram.waypointIndex < waypoints.length - 1 && pCenter >= ramCenter - 65) {
-        ram.waypointIndex += 1;
-        ram.state = 'walk';
-      } else {
-        ram.facing = pCenter < ramCenter - 12 ? -1 : 1;
-        ram.state = pCenter < ramCenter - 26 ? 'look_back' : 'idle';
-      }
+      ram.facing = pCenter < ramCenter - 12 ? -1 : 1;
+      ram.state = pCenter < ramCenter - 32 ? 'look_back' : 'idle';
     }
     ram.y = GROUND_Y - ram.h;
   }
@@ -2185,8 +2455,10 @@ export class GameEngine {
     }
 
     const mythicScale = this.hasRelic('derafsh_kaviani') ? 1.35 : 1;
-    p.spirit = Math.max(0, p.spirit - MYTHIC_SPIRIT_COST);
-    p.mythicCooldown = this.hasRelic('farr_izadi') ? 1.65 : 2.45;
+    const isKhan2Puzzle = mech === 'oasis_spring' && this.khan2Phase === 'track_ram';
+    const spiritCost = isKhan2Puzzle ? KHAN2_RAM_CHARGE_COST : MYTHIC_SPIRIT_COST;
+    p.spirit = Math.max(0, p.spirit - spiritCost);
+    p.mythicCooldown = isKhan2Puzzle ? 0.85 : this.hasRelic('farr_izadi') ? 1.65 : 2.45;
     p.mythicCastTimer = 0.36;
     soundEngine.playMythicSkill();
     this.addTrauma(0.3);
@@ -2220,26 +2492,29 @@ export class GameEngine {
       }
 
       case 'oasis_spring': {
-        p.mythicActiveTimer = 5.5;
-        p.desertHeat = 0;
-        if (p.hp < p.maxHp) {
-          p.hp = Math.min(p.maxHp, p.hp + 1);
-        }
-        if (this.ram.active) {
-          this.ram.state = 'cry';
-          this.ram.stateTimer = 0.72;
-          for (let tx = 0; tx <= 180; tx += 36) {
-            this.ramTracks.push({
-              x: Math.min(this.level.levelWidth - 40, this.ram.x + 14 + tx),
-              y: GROUND_Y,
-              life: 8.5,
-            });
-          }
-          this.showBanner('CELESTIAL RAM ILLUMINATES MIRAGE TRACKS!');
+        if (this.ram.active && this.khan2Phase === 'track_ram') {
+          p.mythicActiveTimer = 1.9;
+          p.desertHeat = Math.max(0, p.desertHeat - 28);
+          const ramCenter = this.ram.x + this.ram.w / 2;
+          const pCenter = p.x + p.w / 2;
+          this.ram.anchored = false;
+          this.ram.facing = p.facing;
+          this.ram.state = 'charge';
+          this.ram.stateTimer = 1.08;
+          this.ram.chargeTargetX =
+            p.facing > 0
+              ? Math.min(KHAN2_OASIS_RAM_X, Math.max(ramCenter + 355, pCenter + 310))
+              : Math.max(36, Math.min(ramCenter - 355, pCenter - 280));
+          // Drop an immediate turquoise spark trail right at Ram's launch point
+          this.ramTracks.push({ x: ramCenter, y: GROUND_Y, life: 6.2 });
+          this.showBanner('CELESTIAL RAM CHARGE — MIRAGES ILLUMINATED!');
+          this.spawnParticles(ramCenter, GROUND_Y - 14, 24, '#67e8f9', 150, -70, 3);
         } else {
+          p.mythicActiveTimer = 4.0;
+          p.desertHeat = Math.max(0, p.desertHeat - 40);
           this.showBanner('YAZDAN’S BREATH COOLS THE SCORCHING SUN!');
+          this.spawnParticles(p.x + p.w / 2, p.y + p.h / 2, 22, '#22d3ee', 120, 60, 3);
         }
-        this.spawnParticles(p.x + p.w / 2, p.y + p.h / 2, 22, '#22d3ee', 120, 60, 3);
         break;
       }
 
@@ -2421,9 +2696,11 @@ export class GameEngine {
     for (let i = this.props.length - 1; i >= 0; i--) {
       const prop = this.props[i];
       if (prop.kind === 'oasis_fountain') {
-        if (Math.abs(p.x + p.w / 2 - prop.x) < 28 && Math.abs(p.y + p.h - prop.y) < 36) {
-          p.desertHeat = Math.max(0, p.desertHeat - dt * 90);
-          p.spirit = Math.min(p.maxSpirit, p.spirit + dt * 25);
+        const fIdx = KHAN2_FOUNTAIN_XS.findIndex((fx) => Math.abs(prop.x - fx) < 16);
+        const awakened = fIdx < 0 || (this.ram.blessedFountains & (1 << fIdx)) !== 0;
+        if (awakened && Math.abs(p.x + p.w / 2 - prop.x) < 34 && Math.abs(p.y + p.h - prop.y) < 42) {
+          p.desertHeat = Math.max(0, p.desertHeat - dt * 95);
+          p.spirit = Math.min(p.maxSpirit, p.spirit + dt * 28);
         }
       } else if (prop.kind === 'atashkadeh_shrine' && !prop.used) {
         if (Math.abs(p.x + p.w / 2 - prop.x) < 24 && Math.abs(p.y + p.h - prop.y) < 36) {
@@ -2478,9 +2755,52 @@ export class GameEngine {
     }
 
     for (const haz of this.level.hazards) {
+      // Khan II Desert Thermal Vents have tall active columns when erupting or purified into Turquoise Updrafts!
+      if (this.level.mechanicId === 'oasis_spring' && haz.kind === 'lava_vent') {
+        const ventState = this.getThermalVentState(haz);
+        if (ventState === 'updraft') {
+          // Tall shimmering Turquoise Wind Updraft column launches Rostam ~105px skyward!
+          if (this.overlaps(p.x, p.y, p.w, p.h, haz.x - 4, haz.y - 78, haz.w + 8, haz.h + 78)) {
+            if (this.updraftCooldown <= 0 || p.vy > -180) {
+              p.vy = -412;
+              p.grounded = false;
+              p.desertHeat = Math.max(0, p.desertHeat - 18);
+              p.airJumpsLeft = p.maxAirJumps;
+              if (this.updraftCooldown <= 0) {
+                this.updraftCooldown = 0.45;
+                soundEngine.playJump();
+                this.spawnParticles(haz.x + haz.w / 2, p.y + p.h, 14, '#67e8f9', 80, -160, 2);
+              }
+            }
+          }
+          continue;
+        }
+        if (ventState !== 'erupting') {
+          continue;
+        }
+        if (this.overlaps(p.x + 3, p.y + 4, p.w - 6, p.h - 2, haz.x + 2, haz.y - 38, haz.w - 4, haz.h + 38)) {
+          p.vy = -235;
+          p.grounded = false;
+          p.desertHeat = Math.min(100, p.desertHeat + 16);
+          this.damagePlayer(1, -p.facing * 90);
+        }
+        continue;
+      }
+
       if (this.overlaps(p.x + 2, p.y + 4, p.w - 4, p.h - 2, haz.x, haz.y, haz.w, haz.h)) {
         if (haz.kind === 'lava_vent' && this.level.mechanicId === 'babr_flame_ward' && p.mythicActiveTimer > 0) {
           p.vy = -210;
+          continue;
+        }
+        if (haz.kind === 'quicksand') {
+          // Respawn cleanly at last safe desert checkpoint instead of bouncing repeatedly in quicksand
+          this.damagePlayer(1, 0);
+          p.x = this.lastSafeX;
+          p.y = GROUND_Y - p.h - 4;
+          p.vx = 0;
+          p.vy = -150;
+          p.grounded = false;
+          this.spawnParticles(haz.x + haz.w / 2, GROUND_Y, 12, '#d97706', 90, -80, 2);
           continue;
         }
         p.vy = -235;
@@ -3295,7 +3615,7 @@ export class GameEngine {
               this.bestScore = Math.max(this.bestScore, this.score);
               this.khan2Phase = 'oasis_oath';
               this.khan2Timer = 3.6;
-              this.player.x = 1860;
+              this.player.x = KHAN2_OASIS_RAKHSH_X - 58;
               this.player.facing = 1;
               this.addTrauma(0.22);
               soundEngine.playFanfare(true);
@@ -3828,6 +4148,7 @@ export class GameEngine {
       bossVeiled: this.boss.veiled,
       ramActive: this.ram.active,
       ramInSanctuary: this.isPlayerInRamSanctuary(),
+      ramAnchored: Boolean(this.ram.anchored),
       outcome: this.outcome,
       mechanicBanner: this.mechanicBanner,
       mechanicBannerTimer: Math.max(0, this.mechanicBannerTimer),

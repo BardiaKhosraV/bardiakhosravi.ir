@@ -352,6 +352,7 @@ export interface RamGuardianEntity {
   auraRadius: number;
   barkCooldown: number;
   blessedFountains: number;
+  anchored?: boolean;
 }
 
 export interface ProjectileEntity {
@@ -448,6 +449,7 @@ export interface HudSnapshot {
   desertHeat: number;
   ramActive: boolean;
   ramInSanctuary: boolean;
+  ramAnchored?: boolean;
   score: number;
   bestScore: number;
   kills: number;

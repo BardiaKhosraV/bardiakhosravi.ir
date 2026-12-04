@@ -29,6 +29,14 @@ const BANNER_FA_MAP: Record<string, string> = {
   'RAKHSH RADIANT! HUNT ONAGER WITH BOW [J / K] →': 'رخش جان گرفت! گورِ دشت را با تیر و کمان شکار کن ←',
   'EXHAUSTED — ROSTAM PRAYS TO YAZDAN': 'از تشنگی بی‌تاب — نیایشِ رستم به درگاهِ یزدان',
   'FOLLOW THE RAM & TURQUOISE TRACKS [K] →': 'ردِّ فیروزه‌ای میشِ یزدانی را پی بگیر ←',
+  'COMMAND RAM: [K] CHARGE BARRIERS & MIRAGES · [J] CALL / ANCHOR': 'فرمان به میش: فنّ یزدانی برای تاخت و سراب · ضربه برای فراخوان یا ثابت‌کردن میش',
+  'CELESTIAL RAM CHARGE — MIRAGES ILLUMINATED!': 'تاختِ میشِ یزدانی — پل‌های سراب و بادِ فیروزه‌ای روشن شدند!',
+  'CELESTIAL RAM SHATTERED THE SANDSTONE MONOLITH!': 'میشِ یزدانی صخرهٔ شنی را درهم شکست!',
+  'SUN-FOUNTAIN AWAKENED — HEAT COOLED!': 'چشمهٔ آفتاب جان گرفت — عطشِ تهمتن فرونشست!',
+  'RAM ANCHORED — MIRAGE & UPDRAFT AURA LOCKED!': 'میش در جای خود ایستاد — هالهٔ سراب و بادِ فیروزه‌ای پایدار شد!',
+  'RAM RELEASED — FOLLOWING ROSTAM': 'میش رها شد و همراه تهمتن می‌تازد',
+  'CELESTIAL RAM LEAPS TO YOUR SIDE!': 'میشِ یزدانی به سوی رستم پرید!',
+  'SANDSTONE MONOLITH BLOCKS RAM! PRESS [K] TO SHATTER IT': 'صخره راهِ میش را بسته! با فنّ یزدانی درهمش بشکن!',
   'LOST THE RAM TRAIL! PRESS [K] OR FOLLOW TURQUOISE TRACKS': 'ردِّ میش گم شد! با فنِ یزدانی نشانه‌ها را روشن کن',
   'MIRACULOUS OASIS! WASH RAKHSH BY SPRING [J / K]': 'چشمهٔ معجزه‌آسا! رخش را در آبِ زلال بشوی',
   'CELESTIAL RAM SHATTERED THE MIRAGE VEIL!': 'میشِ یزدانی پردهٔ سراب را درید!',
@@ -100,6 +108,8 @@ function getRibbonTone(text: string): RibbonTone {
     upper.includes('OASIS') ||
     upper.includes('YAZDAN') ||
     upper.includes('CELESTIAL') ||
+    upper.includes('FOUNTAIN') ||
+    upper.includes('ANCHORED') ||
     upper.includes('POMEGRANATE') ||
     upper.includes('BLESSING') ||
     upper.includes('CHORD')

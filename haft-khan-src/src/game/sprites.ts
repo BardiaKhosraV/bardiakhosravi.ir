@@ -1122,6 +1122,26 @@ export function drawDetailedRamGuardian(
   }
   ctx.restore();
 
+  // 4B. Golden Anchor Ring & Diamond Sigil when Ram is Anchored via [J]
+  if (ram.anchored) {
+    ctx.save();
+    ctx.strokeStyle = 'rgba(253, 224, 71, 0.85)';
+    ctx.lineWidth = 1.5;
+    ctx.beginPath();
+    ctx.ellipse(cx, bottomY + 1, 22, 6, 0, 0, Math.PI * 2);
+    ctx.stroke();
+    const bobA = Math.round(Math.sin(t * 5) * 2);
+    const ay = bottomY - 40 + bobA;
+    ctx.fillStyle = '#07080d';
+    ctx.fillRect(cx - 5, ay - 5, 10, 10);
+    ctx.strokeStyle = '#fde047';
+    ctx.lineWidth = 1;
+    ctx.strokeRect(cx - 5, ay - 5, 10, 10);
+    ctx.fillStyle = '#67e8f9';
+    ctx.fillRect(cx - 2, ay - 2, 4, 4);
+    ctx.restore();
+  }
+
   // 5. Clear World-Space [K] Prompt above Ram when Div-e Sarab hides behind Mirage Veil!
   if (opts?.promptCharge) {
     const bob = Math.round(Math.sin(t * 7) * 2);

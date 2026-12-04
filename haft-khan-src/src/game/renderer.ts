@@ -1,4 +1,12 @@
-import { GameEngine, SLEEPING_ROSTAM_X, VIRTUAL_HEIGHT, VIRTUAL_WIDTH } from './engine';
+import {
+  GameEngine,
+  KHAN2_FOUNTAIN_XS,
+  KHAN2_OASIS_RAKHSH_X,
+  KHAN2_OASIS_START_X,
+  SLEEPING_ROSTAM_X,
+  VIRTUAL_HEIGHT,
+  VIRTUAL_WIDTH,
+} from './engine';
 import { GROUND_Y } from './levels';
 import { PlayerEntity } from './types';
 import { RostamThirstPose } from './spriteAtlases';
@@ -637,7 +645,7 @@ function drawSakhrehRocksAndRuins(
     ctx.fill();
   } else if (khanNumber === 0 || khanNumber === 2) {
     // Stage 0 Zabolestan rolling hills & Khan II sweeping wind-carved sand dunes
-    const isOasisArea = khanNumber === 2 ? Math.max(0.22, 1 - Math.max(0, (camX - 1150) / 520)) : 0.78;
+    const isOasisArea = khanNumber === 2 ? Math.max(0.22, 1 - Math.max(0, (camX - (KHAN2_OASIS_START_X - 480)) / 520)) : 0.78;
     ctx.save();
     ctx.globalAlpha = isOasisArea;
     ctx.fillStyle = pal.rockPrimary;
@@ -833,12 +841,12 @@ function drawKhanBotanicalLayer(
     }
   } else if (khanNumber === 2) {
     // Explosion of vibrant emerald grass along Oasis Spring ground (x >= 1620)
-    if (camX > 1140) {
+    if (camX > KHAN2_OASIS_START_X - VIRTUAL_WIDTH - 40) {
       ctx.fillStyle = 'rgba(22, 163, 74, 0.35)';
-      const oasisStart = Math.max(0, Math.round(1620 - camX));
+      const oasisStart = Math.max(0, Math.round(KHAN2_OASIS_START_X - camX));
       ctx.fillRect(oasisStart, GROUND_Y - 3, VIRTUAL_WIDTH - oasisStart, 4);
       for (let i = 0; i < 34; i++) {
-        const wx = 1626 + i * 20;
+        const wx = KHAN2_OASIS_START_X + 6 + i * 20;
         const rx = Math.round(wx - camX);
         if (rx < -8 || rx > VIRTUAL_WIDTH + 8) continue;
         const sway = Math.round(Math.sin(t * 3.0 + i * 0.6) * 2);
@@ -886,7 +894,7 @@ function drawStageProps(ctx: CanvasRenderingContext2D, engine: GameEngine, camX:
           drawDetailedRakhsh(ctx, tx, GROUND_Y - 30, t, false, 1);
         }
       } else if (engine.khan2Phase.startsWith('oasis')) {
-        const ox = 1920 - camX - 32;
+        const ox = KHAN2_OASIS_RAKHSH_X - camX - 32;
         if (ox > -75 && ox < VIRTUAL_WIDTH) {
           if (engine.rakhshWashed) {
             const sun = ctx.createRadialGradient(ox + 32, GROUND_Y - 18, 4, ox + 32, GROUND_Y - 18, 44);
@@ -984,7 +992,7 @@ function drawStageProps(ctx: CanvasRenderingContext2D, engine: GameEngine, camX:
     } else if (prop.kind === 'oasis_spring_pool' || prop.kind === 'desert_cairn') {
       drawOasisProp(ctx, px, py, prop.kind, t);
     } else if (prop.kind === 'oasis_fountain') {
-      const fountainIdx = [310, 640, 1120, 1490].findIndex((fx) => Math.abs(prop.x - fx) < 12);
+      const fountainIdx = KHAN2_FOUNTAIN_XS.findIndex((fx) => Math.abs(prop.x - fx) < 16);
       const awakened = fountainIdx >= 0 && (engine.ram.blessedFountains & (1 << fountainIdx)) !== 0;
 
       ctx.fillStyle = awakened ? '#155e69' : '#3a2a24';
@@ -1114,13 +1122,18 @@ function drawPlatforms(ctx: CanvasRenderingContext2D, engine: GameEngine, camX: 
 
     if (plat.kind === 'mirage' || plat.kind === 'glamour') {
       const solid = engine.isPlatformSolid(plat);
+      const stability = plat.kind === 'mirage' ? engine.getMirageStability(plat) : 1;
+      const fadingSoon = solid && plat.kind === 'mirage' && stability < 0.45;
       ctx.save();
       if (solid) {
+        if (fadingSoon) {
+          ctx.globalAlpha = 0.55 + Math.sin(t * 24) * 0.35;
+        }
         ctx.fillStyle = '#07080d';
         ctx.fillRect(px - 1, py - 1, plat.w + 2, plat.h + 2);
-        ctx.fillStyle = '#155e69';
+        ctx.fillStyle = fadingSoon ? '#92400e' : '#155e69';
         ctx.fillRect(px, py, plat.w, plat.h);
-        ctx.fillStyle = '#25b0c4';
+        ctx.fillStyle = fadingSoon ? '#fbbf24' : '#25b0c4';
         ctx.fillRect(px, py + 2, plat.w, 4);
         ctx.fillStyle = '#fef08a';
         for (let x = 2; x < plat.w - 4; x += 12) {
@@ -1157,6 +1170,26 @@ function drawPlatforms(ctx: CanvasRenderingContext2D, engine: GameEngine, camX: 
     }
 
     if (plat.kind === 'barricade') {
+      if (khanNum === 2) {
+        // Cracked Sun-Baked Sandstone Monolith — shattered by Celestial Ram [K] Charge!
+        ctx.fillStyle = '#07080d';
+        ctx.fillRect(px - 1, py - 1, plat.w + 2, plat.h + 2);
+        ctx.fillStyle = '#5c341d';
+        ctx.fillRect(px, py, plat.w, plat.h);
+        ctx.fillStyle = '#854d27';
+        ctx.fillRect(px + 2, py + 2, Math.max(4, plat.w - 6), plat.h - 4);
+        ctx.fillStyle = '#d4a243';
+        ctx.fillRect(px, py, plat.w, 3);
+        // Glowing turquoise fault-line cracks signaling Ram vulnerability
+        const pulse = 0.55 + Math.sin(t * 6 + plat.x) * 0.35;
+        ctx.fillStyle = `rgba(103, 232, 249, ${pulse.toFixed(2)})`;
+        ctx.fillRect(px + 6, py + 14, 2, 16);
+        ctx.fillRect(px + 8, py + 28, 6, 2);
+        ctx.fillRect(px + 12, py + 30, 2, 18);
+        ctx.fillRect(px + 7, py + 48, 7, 2);
+        ctx.fillRect(px + 9, py + 50, 2, 18);
+        continue;
+      }
       ctx.fillStyle = '#07080d';
       ctx.fillRect(px - 1, py - 1, plat.w + 2, plat.h + 2);
       ctx.fillStyle = '#3b1506';
@@ -1271,6 +1304,57 @@ function drawHazards(ctx: CanvasRenderingContext2D, engine: GameEngine, camX: nu
       ctx.fillStyle = '#d4a243';
       const shift = Math.floor(t * 16) % 12;
       for (let x = shift; x < haz.w - 4; x += 12) ctx.fillRect(hx + x, hy + 2, 6, 2);
+    } else if (haz.kind === 'lava_vent' && engine.level.mechanicId === 'oasis_spring') {
+      const ventState = engine.getThermalVentState(haz);
+      ctx.fillStyle = '#07080d';
+      ctx.fillRect(hx, hy + 4, haz.w, haz.h - 4);
+      if (ventState === 'updraft') {
+        // Purified Turquoise Celestial Wind Updraft Column!
+        ctx.fillStyle = '#155e69';
+        ctx.fillRect(hx + 2, hy + 6, Math.max(0, haz.w - 4), haz.h - 8);
+        const colGrad = ctx.createLinearGradient(hx, hy - 86, hx, GROUND_Y);
+        colGrad.addColorStop(0, 'rgba(103, 232, 249, 0)');
+        colGrad.addColorStop(0.45, 'rgba(34, 211, 238, 0.28)');
+        colGrad.addColorStop(1, 'rgba(165, 243, 252, 0.55)');
+        ctx.fillStyle = colGrad;
+        ctx.fillRect(hx + 1, hy - 86, haz.w - 2, 96);
+        // Rising turquoise wind chevron streaks
+        ctx.fillStyle = '#a5f3fc';
+        for (let k = 0; k < 4; k++) {
+          const rise = ((t * 95 + k * 24) % 86);
+          const cy = Math.round(GROUND_Y - 8 - rise);
+          const cx = hx + Math.round(haz.w / 2);
+          ctx.fillRect(cx - 5, cy + 2, 3, 2);
+          ctx.fillRect(cx - 2, cy, 4, 2);
+          ctx.fillRect(cx + 2, cy + 2, 3, 2);
+        }
+      } else if (ventState === 'erupting') {
+        // Scorching Solar Thermal Eruption
+        ctx.fillStyle = '#ea580c';
+        ctx.fillRect(hx + 2, hy + 6, Math.max(0, haz.w - 4), haz.h - 8);
+        const fGrad = ctx.createLinearGradient(hx, hy - 44, hx, GROUND_Y);
+        fGrad.addColorStop(0, 'rgba(239, 68, 68, 0)');
+        fGrad.addColorStop(0.5, 'rgba(249, 115, 22, 0.48)');
+        fGrad.addColorStop(1, 'rgba(254, 240, 138, 0.72)');
+        ctx.fillStyle = fGrad;
+        ctx.fillRect(hx + 3, hy - 44, haz.w - 6, 52);
+        for (let fx = 10; fx <= haz.w - 8; fx += 12) {
+          drawUnifiedFireSprite(ctx, world, hx + fx, GROUND_Y + 4, t, fx * 0.27, false, pal.hazard);
+        }
+      } else if (ventState === 'telegraph') {
+        // Pre-eruption warning rumble
+        const blink = Math.sin(t * 26) > 0;
+        ctx.fillStyle = blink ? '#fbbf24' : '#b45309';
+        ctx.fillRect(hx + 2, hy + 6, Math.max(0, haz.w - 4), haz.h - 8);
+        ctx.fillStyle = 'rgba(251, 146, 60, 0.45)';
+        ctx.fillRect(hx + 5, hy - 8, haz.w - 10, 12);
+      } else {
+        // Dormant desert fissure (safe to cross!)
+        ctx.fillStyle = '#451a03';
+        ctx.fillRect(hx + 2, hy + 6, Math.max(0, haz.w - 4), haz.h - 8);
+        ctx.fillStyle = 'rgba(217, 119, 6, 0.45)';
+        ctx.fillRect(hx + 6, hy + 7, Math.max(4, haz.w - 12), 2);
+      }
     } else if (haz.kind === 'lava_vent' || haz.kind === 'hex_brazier') {
       ctx.fillStyle = '#07080d';
       ctx.fillRect(hx, hy + 4, haz.w, haz.h - 4);

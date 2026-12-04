@@ -37,7 +37,7 @@ export const TopHudBar: React.FC<TopHudBarProps> = React.memo(({
   const hpRatio = Math.max(0, Math.min(1, hud.hp / Math.max(1, hud.maxHp)));
   const ghostRatio = Math.max(hpRatio, Math.min(1, hud.ghostHp / Math.max(1, hud.maxHp)));
   const spiritRatio = Math.max(0, Math.min(1, hud.spirit / Math.max(1, hud.maxSpirit)));
-  const spiritReady = hud.spirit >= 50;
+  const spiritReady = hud.khan2Phase === 'track_ram' ? hud.spirit >= 15 : hud.spirit >= 50;
   const lowHp = hud.hp > 0 && hud.hp <= Math.max(1, Math.floor(hud.maxHp * 0.25));
   const isDesert = currentLevel.mechanicId === 'oasis_spring';
   const heatRatio = Math.max(0, Math.min(1, hud.desertHeat / 100));
@@ -250,7 +250,9 @@ export const TopHudBar: React.FC<TopHudBarProps> = React.memo(({
                     : 'border-[#ef4444]/60 bg-[#ef4444]/15 text-[#fca5a5]'
                 }`}
               >
-                {hud.ramInSanctuary
+                {hud.ramAnchored
+                  ? isFa ? 'میشِ ثابت' : 'RAM ANCHORED'
+                  : hud.ramInSanctuary
                   ? isFa ? 'ردپای میش' : 'ON TRAIL'
                   : isFa ? 'در آفتاب' : 'OFF TRAIL'}
               </span>
@@ -290,8 +292,12 @@ export const TopHudBar: React.FC<TopHudBarProps> = React.memo(({
               : 'Collapsed upon burning sand — Rostam prays to Yazdan...'
             : hud.khan2Phase === 'track_ram'
             ? isFa
-              ? 'روشنایی ردپای میش · ردپای فیروزه‌ای را تا چشمه گم مکنید →'
-              : 'Reveal Mirage Tracks · Follow the Ram to the Oasis Spring →'
+              ? isTouch
+                ? 'تاخت میش: شکستن صخره و باد فیروزه‌ای · فراخوان/ثابت‌کردن میش با دکمه ضربه'
+                : '[K] تاخت میش (سراب، صخره و باد فیروزه‌ای) · [J] فراخوان یا ثابت‌کردن میش'
+              : isTouch
+              ? 'Skill: Charge Ram (Mirages, Monoliths & Updrafts) · Attack: Call / Anchor Ram'
+              : '[K] Ram Charge (Mirages, Monoliths & Updrafts) · [J] Call / Anchor Ram'
             : hud.khan2Phase === 'oasis_wash'
             ? isFa
               ? 'در کنار چشمه تنِ رخش را پاک بشویید'

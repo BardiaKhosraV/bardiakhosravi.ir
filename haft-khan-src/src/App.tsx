@@ -72,6 +72,7 @@ function hasHudChanged(a: HudSnapshot, b: HudSnapshot): boolean {
     a.slumberHp !== b.slumberHp ||
     a.ramActive !== b.ramActive ||
     a.ramInSanctuary !== b.ramInSanctuary ||
+    a.ramAnchored !== b.ramAnchored ||
     a.playableHero !== b.playableHero ||
     a.dodgeReady !== b.dodgeReady ||
     Math.round(a.dodgeCooldownRatio * 12) !== Math.round(b.dodgeCooldownRatio * 12) ||
