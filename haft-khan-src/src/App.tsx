@@ -287,6 +287,7 @@ export default function App() {
   const handlersRef = useRef({
     handleStartRun,
     handleSelectRelic,
+    handleDismissDialogue,
     handleRestart,
     handleToggleMute,
     handleToggleLang,
@@ -296,6 +297,7 @@ export default function App() {
     handlersRef.current = {
       handleStartRun,
       handleSelectRelic,
+      handleDismissDialogue,
       handleRestart,
       handleToggleMute,
       handleToggleLang,
@@ -305,7 +307,7 @@ export default function App() {
       document.documentElement.lang = lang;
       document.title = lang === 'fa' ? 'هفت‌خوانِ رستم' : 'Haft Khan: The Seven Trials of Rostam';
     }
-  }, [handleStartRun, handleSelectRelic, handleRestart, handleToggleMute, handleToggleLang, lang]);
+  }, [handleStartRun, handleSelectRelic, handleDismissDialogue, handleRestart, handleToggleMute, handleToggleLang, lang]);
 
   useEffect(() => {
     const unsub = subscribeAssetProgress((prog) => {

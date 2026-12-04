@@ -16,6 +16,7 @@ import {
   selectRostamThirstFrame,
 } from './spriteAtlases';
 import { InputState } from './types';
+import { KHAN2_OASIS_TRIGGER_X } from './engine';
 
 function emptyInput(): InputState {
   return {
@@ -31,6 +32,19 @@ function emptyInput(): InputState {
     flaskJustPressed: false,
     pauseJustPressed: false,
   };
+}
+
+/**
+ * The engine holds the battlefield still while a story dialogue is open
+ * (so the player can read/listen without being hit). Gameplay-simulating
+ * tests must click through the opening dialogue(s) first, like a player would.
+ */
+function drainDialogues(engine: GameEngine): void {
+  let guard = 0;
+  while ((engine.activeDialogue !== null || engine.dialogueQueue.length > 0) && guard < 32) {
+    engine.dismissDialogue();
+    guard += 1;
+  }
 }
 
 test('Prologue Stage 0 + all 7 Khans of Rostam have unique mechanics, bosses, verbatim verses, and dialogues', () => {
@@ -59,6 +73,7 @@ test('Prologue Stage 0 + all 7 Khans of Rostam have unique mechanics, bosses, ve
 test('dt clamping prevents large time jumps and player survives idle start', () => {
   const engine = new GameEngine();
   engine.startNewRun(0, 424242);
+  drainDialogues(engine);
   const startHp = engine.player.hp;
   engine.step(2.0, emptyInput());
   assert.equal(engine.stageTime, 0.05);
@@ -74,6 +89,7 @@ test('jump buffering, variable jump cut, and Hooves of Rakhsh roguelike double j
   engine.startNewRun(1, 424242);
   engine.selectRelic('hooves_of_rakhsh');
   engine.loadStage(1, true, true);
+  drainDialogues(engine);
   assert.equal(engine.player.grounded, true);
   assert.equal(engine.player.maxAirJumps, 1);
 
@@ -94,6 +110,7 @@ test('jump buffering, variable jump cut, and Hooves of Rakhsh roguelike double j
 test('Pomegranate Blood Flask [Q] heals Rostam and spawns lore-accurate bark', () => {
   const engine = new GameEngine();
   engine.startNewRun(1, 424242);
+  drainDialogues(engine);
   engine.player.hp = 3;
   const startFlasks = engine.player.flasks;
 
@@ -227,6 +244,7 @@ test('Blood Monster_A prowler atlas selector maps idle, walk, windup, attack, hu
 test('Khan II: Thirst survival, scripted collapse & prayer, Ram tracking, Oasis wash, Bow hunt & Oath', () => {
   const engine = new GameEngine();
   engine.startNewRun(2, 123456);
+  drainDialogues(engine);
   assert.equal(engine.level.mechanicId, 'oasis_spring');
   assert.equal(engine.level.noBoss, true);
   assert.equal(engine.enemies.length, 0, 'Khan II is a quiet survival breather with no enemies');
@@ -239,12 +257,14 @@ test('Khan II: Thirst survival, scripted collapse & prayer, Ram tracking, Oasis 
   for (let i = 0; i < 60; i++) engine.step(0.02, walkRight);
   assert.equal(engine.khan2Phase, 'collapse', 'Reaching heat exhaustion triggers Collapse & Prayer');
   assert.ok(engine.activeDialogue?.persianText.includes('دادگر'), 'Prayer dialogue plays on collapse');
+  engine.dismissDialogue(); // let the prayer play out so the sim resumes
 
   // 2. Completing prayer reveals Celestial Ram & Mirage Tracks
   for (let i = 0; i < 75; i++) engine.step(0.05, emptyInput());
   assert.equal(engine.khan2Phase, 'track_ram');
   assert.equal(engine.ram.active, true, 'Celestial Ram materializes after prayer');
   assert.ok(engine.ramTracks.length > 0, 'Ram spawns glowing turquoise tracking footprints');
+  engine.dismissDialogue(); // clear the Ram-reveal line
 
   // Staying on Ram trail cools heat; straying off trail spikes heat
   engine.player.x = engine.ram.x - 10;
@@ -265,20 +285,22 @@ test('Khan II: Thirst survival, scripted collapse & prayer, Ram tracking, Oasis 
   assert.equal(engine.isPlatformSolid(firstMirage), true);
 
   // 3. Reaching Oasis Spring cures thirst -> [J/K] washes Rakhsh -> Bow & Arrow hunts Meadow Onager -> Oath -> Relic Altar
-  engine.player.x = 1710;
+  engine.player.x = KHAN2_OASIS_TRIGGER_X;
   engine.step(0.02, emptyInput());
   assert.equal(engine.khan2Phase, 'oasis_wash');
   assert.equal(engine.player.desertHeat, 0, 'Miraculous Oasis Spring completely cures thirst');
+  engine.dismissDialogue(); // clear the oasis-arrival line
 
-  engine.player.x = 1865;
+  engine.player.x = 3400; // beside the Oasis Spring & Rakhsh
   engine.step(0.016, { ...emptyInput(), attackJustPressed: true });
   assert.equal(engine.rakhshWashed, true, 'Washing Rakhsh at Oasis Spring succeeds');
   assert.equal(engine.khan2Phase, 'oasis_hunt');
+  engine.dismissDialogue(); // clear the washed-Rakhsh line
 
   // Shoot Meadow Onager with Bow & Arrow [K]
   const onager = engine.onagers[0];
-  onager.x = 2020;
-  engine.player.x = 1910;
+  onager.x = 3680; // KHAN2_OASIS_RAKHSH_X + 180
+  engine.player.x = 3560;
   engine.player.facing = 1;
   engine.player.mythicCooldown = 0;
   engine.step(0.016, { ...emptyInput(), mythicJustPressed: true });
@@ -286,6 +308,7 @@ test('Khan II: Thirst survival, scripted collapse & prayer, Ram tracking, Oasis 
   assert.equal(engine.onagerHunted, true, 'Bow arrow hunts the meadow Onager');
   assert.equal(engine.khan2Phase, 'oasis_oath', 'Oath to Rakhsh triggers after camp hunt');
   assert.ok(engine.activeDialogue?.persianText.includes('بپوی'));
+  engine.dismissDialogue(); // clear the oath line so the vow timer can run
 
   for (let i = 0; i < 85; i++) engine.step(0.05, emptyInput());
   assert.equal(engine.pendingRelicChoices.length, 3, 'Khan II completion opens Simorgh Relic Altar before Khan III');
@@ -358,11 +381,14 @@ test('Upgraded sprite atlas selectors map all Rostam, Rakhsh, Ram Guardian, and 
   assert.equal(selectRostamSleepCol('reproach'), 2);
   assert.equal(selectRostamSleepCol('groom'), 3);
 
-  assert.deepEqual(selectRostamThirstFrame('stagger_a'), { row: 0, col: 0 });
-  assert.deepEqual(selectRostamThirstFrame('prayer'), { row: 0, col: 2 });
-  assert.deepEqual(selectRostamThirstFrame('collapsed'), { row: 0, col: 3 });
-  assert.deepEqual(selectRostamThirstFrame('bow'), { row: 1, col: 1 });
-  assert.deepEqual(selectRostamThirstFrame('wash'), { row: 1, col: 2 });
+  assert.deepEqual(selectRostamThirstFrame('prayer'), { row: 0, col: 0 });
+  assert.deepEqual(selectRostamThirstFrame('collapsed'), { row: 0, col: 1 });
+  assert.deepEqual(selectRostamThirstFrame('wash_a'), { row: 0, col: 2 });
+  assert.deepEqual(selectRostamThirstFrame('wash_b'), { row: 0, col: 3 });
+  assert.deepEqual(selectRostamThirstFrame('bow_nock'), { row: 1, col: 0 });
+  assert.deepEqual(selectRostamThirstFrame('bow_draw'), { row: 1, col: 1 });
+  assert.deepEqual(selectRostamThirstFrame('bow_release'), { row: 1, col: 2 });
+  assert.deepEqual(selectRostamThirstFrame('bow_follow'), { row: 1, col: 3 });
 
   const ram = engine.ram;
   ram.state = 'idle';
@@ -388,6 +414,7 @@ test('Upgraded sprite atlas selectors map all Rostam, Rakhsh, Ram Guardian, and 
 test('shield_guard enemy can be flanked, counter-hit in recovery, and guard-broken by repeated strikes', () => {
   const engine = new GameEngine();
   engine.startNewRun(3, 123456);
+  drainDialogues(engine);
   const guard = engine.enemies.find((e) => e.archetype === 'shield_guard');
   assert.ok(guard, 'Khan III should include a shield_guard enemy');
   engine.enemies = [guard];
@@ -445,6 +472,7 @@ test('Melee swing completes rapidly without stall, fury activates, and Khan diff
   khan1.startNewRun(1, 777777);
   const khan3 = new GameEngine();
   khan3.startNewRun(3, 777777);
+  drainDialogues(khan3);
   assert.equal(khan3.player.maxHp, 5);
 
   // Trigger swing on Rostam (Khan III) and step ~0.35s total -> enters active cleanly AND completes to 'none'
@@ -495,6 +523,7 @@ test('Expanded 14 relics, Blessing of Rudabeh revive, and Gorz of Fereydun 1-hit
   assert.equal(engine.outcome, 'none');
 
   // Gorz of Fereydun shatters bronze shield in 1 hit
+  drainDialogues(engine); // the reload queued a fresh opening couplet
   const guard = engine.enemies.find((e) => e.archetype === 'shield_guard');
   assert.ok(guard);
   guard.facing = -1;
@@ -515,6 +544,7 @@ test('Khan V Olad capture with Kamand, Khan VI tall barricade, and Khan VII Div-
   // Khan V: Olad capture when <= 35% HP
   const k5 = new GameEngine();
   k5.startNewRun(5, 123456);
+  drainDialogues(k5);
   k5.bossArenaLocked = true;
   k5.boss.hp = Math.floor(k5.boss.maxHp * 0.3);
   k5.player.x = k5.boss.x - 45;
@@ -530,13 +560,15 @@ test('Khan V Olad capture with Kamand, Khan VI tall barricade, and Khan VII Div-
   const barricade = k6.platforms.find((p) => p.kind === 'barricade');
   assert.ok(barricade && barricade.h >= 120);
 
-  // Khan VII: Div-e Sepid enters Phase 2 when HP <= 55%
+  // Khan VII: Div-e Sepid enters Phase 2 when the killing blow path drops HP to <= 50%
   const k7 = new GameEngine();
   k7.startNewRun(7, 123456);
+  drainDialogues(k7);
   k7.bossArenaLocked = true;
-  k7.boss.hp = Math.floor(k7.boss.maxHp * 0.45);
   k7.boss.state = 'windup';
   k7.boss.stateTimer = 0.01;
+  k7.damageBoss(Math.ceil(k7.boss.maxHp * 0.55), false, true);
+  assert.equal(k7.boss.phase, 2);
   k7.step(0.02, emptyInput());
   assert.equal(k7.boss.phase, 2);
 });
@@ -544,6 +576,7 @@ test('Khan V Olad capture with Kamand, Khan VI tall barricade, and Khan VII Div-
 test('3-hit Gorz combo, mid-air Plunge shockwave, and Arzhang Iron Guard work', () => {
   const engine = new GameEngine();
   engine.startNewRun(6, 123456);
+  drainDialogues(engine);
   engine.bossArenaLocked = true;
   assert.equal(engine.boss.id, 'arzhang');
   assert.equal(engine.boss.shielded, true);
@@ -569,36 +602,42 @@ test('3-hit Gorz combo, mid-air Plunge shockwave, and Arzhang Iron Guard work', 
   assert.equal(engine.boss.state, 'stunned');
 });
 
-test('Khan II Pit 3 Ram leap lands safely beyond quicksand, no bypass plank over Pit 3, and [K] unveils Div-e Sepid', () => {
-  // 1. Khan II & Khan IV do not spawn a solid bypass plank overlapping Pit 3 (x=1480..1620 / 1350..1470)
+test('Khan II wide-pit Ram charge lands safely beyond quicksand, no bypass plank over the pit, and [K] unveils Div-e Sepid', () => {
+  // 1. Khan II & Khan IV do not spawn a solid bypass plank overlapping the wide puzzle pits
+  //    (Khan II quicksand 1560..1690 / Khan IV hex brazier 1300..1450)
   const k2 = new GameEngine();
   k2.startNewRun(2, 555555);
   const bypassK2 = k2.platforms.some(
-    (pl) => pl.kind === 'oneway' && pl.x >= 1480 && pl.x <= 1620 && pl.y >= 170
+    (pl) => pl.kind === 'oneway' && pl.x >= 1560 && pl.x <= 1690 && pl.y >= 170
   );
-  assert.equal(bypassK2, false, 'Khan II Pit 3 should not get a solid bypass plank over the 3rd mirage');
+  assert.equal(bypassK2, false, 'Khan II wide quicksand pit should not get a solid bypass plank over the mirage gauntlet');
 
   const k4 = new GameEngine();
   k4.startNewRun(4, 555555);
   const bypassK4 = k4.platforms.some(
-    (pl) => pl.kind === 'oneway' && pl.x >= 1350 && pl.x <= 1470 && pl.y >= 170
+    (pl) => pl.kind === 'oneway' && pl.x >= 1300 && pl.x <= 1450 && pl.y >= 170
   );
-  assert.equal(bypassK4, false, 'Khan IV Pit 3 should not get a solid bypass plank over the 3rd glamour');
+  assert.equal(bypassK4, false, 'Khan IV third hex-brazier pit should not get a solid bypass plank over the 3rd glamour');
 
-  // 2. Ram leaps across Pit 3 (1480..1620) from waypoint 6 (x=1470) onto Oasis shore (>= 1620)
+  // 2. Celestial Ram [K] charge carries it across the wide quicksand pit (1560..1690)
+  //    and lands safely on the far shore (>= 1690)
+  drainDialogues(k2);
   k2.khan2Phase = 'track_ram';
   k2.ram.active = true;
-  k2.ram.waypointIndex = 6;
-  k2.ram.x = 1470;
+  k2.ram.x = 1550;
   k2.ram.state = 'idle';
-  k2.player.x = 1460;
+  k2.player.x = 1530;
   k2.player.y = 150;
+  k2.player.facing = 1;
+  k2.player.spirit = 100;
+  k2.triggerMythicMechanic(); // [K] Ram Charge
   for (let i = 0; i < 65; i++) k2.step(0.02, emptyInput());
-  assert.ok(k2.ram.x >= 1620, `Expected Ram to clear Pit 3 safely (>=1620), landed at ${k2.ram.x}`);
+  assert.ok(k2.ram.x >= 1690, `Expected Ram to clear the quicksand pit safely (>=1690), landed at ${k2.ram.x}`);
 
   // 3. Khan VII [K] Solar Crescent unveils Div-e Sepid reliably even without shockwave collision
   const k7 = new GameEngine();
   k7.startNewRun(7, 555555);
+  drainDialogues(k7);
   k7.bossArenaLocked = true;
   k7.boss.veiled = true;
   k7.player.x = k7.level.bossArenaX + 40;
@@ -613,10 +652,10 @@ test('Boss defeat immediately clears combat poses, plays KHAN1_DAWN_DIALOGUES[0]
   engine.startNewRun(1, 777777);
   assert.ok(engine.activeDialogue, 'Intro/stage dialogue should be active before boss KO');
 
-  // Simulate fatal blow landing mid-bite
+  // Simulate a fatal, armor-piercing blow landing mid-bite
   engine.player.bitePhase = 'active';
   engine.player.biteTimer = 0.2;
-  engine.damageBoss(engine.boss.hp + 10);
+  engine.damageBoss(engine.boss.hp + 10, false, true);
   assert.equal(engine.outcome, 'stage_clear');
   assert.equal(engine.player.bitePhase, 'none', 'Mid-bite animation clears immediately for calm Dawn Cutscene');
   assert.equal(engine.player.attackPhase, 'none');
@@ -637,6 +676,7 @@ test('Boss defeat immediately clears combat poses, plays KHAN1_DAWN_DIALOGUES[0]
 test('Khan I: playable Rakhsh protects sleeping Rostam using Fore-Hooves Counter [J], Dodge [Shift], and Back-Bite [K]', () => {
   const engine = new GameEngine();
   engine.startNewRun(1, 777);
+  drainDialogues(engine);
   assert.equal(engine.level.playableHero, 'rakhsh');
   assert.equal(engine.slumberHp, 3);
   assert.equal(engine.bossArenaLocked, true);
@@ -654,6 +694,9 @@ test('Khan I: playable Rakhsh protects sleeping Rostam using Fore-Hooves Counter
   assert.equal(lion.state, 'stunned', 'Fore-Hooves smash counter-breaks Lion windup');
   assert.equal(lion.hp, startLionHp - 22, 'Counter-break deals bonus 22 damage');
   assert.ok((lion.backExposedTimer ?? 0) > 0, 'Counter-break exposes Lion back');
+  // Let the fore-hooves swing finish (hit-stop steals a few sim frames) so the
+  // next dodge press isn't dodge-cancel-locked inside the active hit frames.
+  for (let i = 0; i < 30 && engine.player.attackPhase !== 'none'; i++) engine.step(0.02, emptyInput());
 
   // 2. Dodge Dash [Shift] past facing Lion exposes its back & Keen-Teeth Bite [K] lands critical 32 dmg
   lion.state = 'idle';
@@ -685,6 +728,7 @@ test('Khan I: playable Rakhsh protects sleeping Rostam using Fore-Hooves Counter
 test('Khan VII: millstone chute lobs a millstone that the Solar Crescent reflects', () => {
   const engine = new GameEngine();
   engine.startNewRun(7, 888);
+  drainDialogues(engine);
   const chute = engine.props.find((p) => p.kind === 'millstone_chute')!;
   assert.ok(chute, 'Khan VII has millstone chutes');
   engine.enemies = [];
@@ -747,6 +791,7 @@ test('Enemies cannot spawn in or phase through barricades, and reflected millsto
   // 2. Late-caught millstone resets proj.life = 0 when reflected by Solar Crescent
   const k7 = new GameEngine();
   k7.startNewRun(7, 888);
+  drainDialogues(k7);
   k7.enemies = [];
   k7.player.x = 700;
   k7.player.spirit = 100;
@@ -773,6 +818,7 @@ test('Enemies cannot spawn in or phase through barricades, and reflected millsto
 test('Stage 0 Prologue: Zabolestan farewells, Rakhsh gate mount, Kamand Onager hunt, campfire flint & Khan I transition', () => {
   const engine = new GameEngine();
   engine.startNewRun(0, 1389);
+  drainDialogues(engine);
   assert.equal(engine.level.khanNumber, 0);
   assert.equal(engine.level.mechanicId, 'zabol_hunt');
   assert.equal(engine.prologuePhase, 'courtyard');
@@ -780,9 +826,11 @@ test('Stage 0 Prologue: Zabolestan farewells, Rakhsh gate mount, Kamand Onager h
   assert.equal(engine.player.mountedTimer, 0);
 
   // 1. Walk past Zal and Rudabeh to trigger both Shahnameh farewells
+  //    (click through each farewell line as a player would, so the march can continue)
   const rightWalk = { ...emptyInput(), right: true };
   for (let i = 0; i < 190; i++) {
     engine.step(0.02, rightWalk);
+    if (engine.activeDialogue) engine.dismissDialogue();
   }
   const zal = engine.prologueNpcs.find((n) => n.id === 'zal')!;
   const rudabeh = engine.prologueNpcs.find((n) => n.id === 'rudabeh')!;
@@ -820,6 +868,7 @@ test('Stage 0 Prologue: Zabolestan farewells, Rakhsh gate mount, Kamand Onager h
   engine.player.x = 1900;
   for (let i = 0; i < 40; i++) {
     engine.step(0.02, rightWalk);
+    if (engine.activeDialogue) engine.dismissDialogue();
   }
   assert.equal(engine.prologuePhase, 'camp');
   assert.equal(engine.player.mountedTimer, 0, 'Rostam dismounts upon entering the evening reedbed camp');
@@ -833,6 +882,7 @@ test('Stage 0 Prologue: Zabolestan farewells, Rakhsh gate mount, Kamand Onager h
 
   for (let i = 0; i < 70; i++) {
     engine.step(0.05, emptyInput());
+    if (engine.activeDialogue) engine.dismissDialogue();
   }
   assert.equal(engine.khanIndex, 1, 'Sleep transition enters Khan I');
   assert.equal(engine.level.khanNumber, 1);
@@ -843,6 +893,7 @@ test('Refinements: Stage 0 courtyard stays peaceful, Khan II heat holds before f
   // 1. Stage 0 courtyard stays peaceful if player taps [J]
   const prologue = new GameEngine();
   prologue.startNewRun(0, 12345);
+  drainDialogues(prologue);
   assert.equal(prologue.prologuePhase, 'courtyard');
   prologue.step(0.016, { ...emptyInput(), attackJustPressed: true });
   assert.equal(prologue.player.attackPhase, 'none', 'Gorz mace must not swing inside Zabolestan Courtyard');
@@ -850,6 +901,7 @@ test('Refinements: Stage 0 courtyard stays peaceful, Khan II heat holds before f
   // 2. Khan II heat does not force collapse before passing crack x >= 460
   const khan2 = new GameEngine();
   khan2.startNewRun(2, 12345);
+  drainDialogues(khan2);
   for (let i = 0; i < 400; i++) {
     khan2.step(0.05, emptyInput());
   }
@@ -858,7 +910,7 @@ test('Refinements: Stage 0 courtyard stays peaceful, Khan II heat holds before f
 
   // 3. Khan II Oasis wash faces Rakhsh dynamically without mutating spirit
   khan2.khan2Phase = 'oasis_wash';
-  khan2.player.x = 1940;
+  khan2.player.x = 3540; // right of Rakhsh (KHAN2_OASIS_RAKHSH_X = 3500), beside the spring
   khan2.player.facing = 1;
   khan2.player.spirit = 50;
   khan2.step(0.016, { ...emptyInput(), mythicJustPressed: true });

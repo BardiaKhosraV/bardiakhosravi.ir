@@ -6,6 +6,7 @@ import {
   FloatingBark,
   FloatingNumber,
   GameState,
+  HazardDef,
   HudSnapshot,
   InputState,
   Khan2Phase,
