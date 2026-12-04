@@ -835,27 +835,38 @@ class SoundEngine {
   }
 
   public playDialogueTick(isBoss: boolean = false): void {
-    if (!this.unlocked || this.muted || this.sfxVolume <= 0) return;
+    if (this.muted || this.sfxVolume <= 0) return;
     const nowMs = typeof performance !== 'undefined' ? performance.now() : Date.now();
-    if (nowMs - this.lastDialogueTickAt < 56) return;
+    if (nowMs - this.lastDialogueTickAt < 68) return;
     this.lastDialogueTickAt = nowMs;
 
     const ctx = this.ensureContext();
-    if (!ctx || !this.out) return;
+    if (!ctx || !this.out || ctx.state !== 'running') return;
     const now = ctx.currentTime;
+
+    // Whisper-quiet warm parchment / reed-pen pulse (lowpassed so it never feels sharp or fatiguing)
+    const filter = ctx.createBiquadFilter();
+    filter.type = 'lowpass';
+    filter.frequency.setValueAtTime(isBoss ? 480 : 920, now);
+
     const osc = ctx.createOscillator();
     const gain = ctx.createGain();
     osc.type = isBoss ? 'triangle' : 'sine';
-    const base = isBoss ? 245 : 640;
-    osc.frequency.setValueAtTime(this.pitchJitter(base), now);
-    osc.frequency.exponentialRampToValueAtTime(base * 0.78, now + 0.026);
-    gain.gain.setValueAtTime(0.001, now);
-    gain.gain.linearRampToValueAtTime(isBoss ? 0.036 : 0.026, now + 0.004);
-    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.028);
-    osc.connect(gain);
+    const base = isBoss ? 215 : 520;
+    const jittered = base * (0.94 + Math.random() * 0.12);
+    osc.frequency.setValueAtTime(jittered, now);
+    osc.frequency.exponentialRampToValueAtTime(jittered * 0.82, now + 0.028);
+
+    const peak = isBoss ? 0.018 : 0.014;
+    gain.gain.setValueAtTime(0.0005, now);
+    gain.gain.linearRampToValueAtTime(peak, now + 0.005);
+    gain.gain.exponentialRampToValueAtTime(0.0005, now + 0.032);
+
+    osc.connect(filter);
+    filter.connect(gain);
     gain.connect(this.out);
     osc.start(now);
-    osc.stop(now + 0.032);
+    osc.stop(now + 0.036);
   }
 
   public playUiClick(): void {

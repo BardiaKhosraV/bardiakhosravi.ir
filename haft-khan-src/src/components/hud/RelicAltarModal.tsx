@@ -27,7 +27,7 @@ export const RelicAltarModal: React.FC<RelicAltarModalProps> = React.memo(({
       role="dialog"
       aria-modal="true"
       aria-labelledby="relic-altar-title"
-      className="modal-backdrop-enter fixed inset-0 flex items-center justify-center bg-[#04050a]/90 pointer-events-auto z-20 p-2 sm:p-4"
+      className="modal-backdrop-enter fixed inset-0 flex items-center justify-center bg-[#04050a]/90 pointer-events-auto z-[40] p-2 sm:p-4"
     >
       <div
         className="modal-panel-enter relative w-full max-w-3xl max-h-[calc(100dvh-1rem)] overflow-y-auto bg-[#080a12] border border-[#d4a243]/80 p-3.5 sm:p-6 md:p-7 shadow-[0_24px_70px_rgba(0,0,0,0.96)] text-center"

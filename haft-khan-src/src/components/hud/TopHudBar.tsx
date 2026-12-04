@@ -37,7 +37,7 @@ export const TopHudBar: React.FC<TopHudBarProps> = React.memo(({
   const hpRatio = Math.max(0, Math.min(1, hud.hp / Math.max(1, hud.maxHp)));
   const ghostRatio = Math.max(hpRatio, Math.min(1, hud.ghostHp / Math.max(1, hud.maxHp)));
   const spiritRatio = Math.max(0, Math.min(1, hud.spirit / Math.max(1, hud.maxSpirit)));
-  const spiritReady = hud.spirit >= 28;
+  const spiritReady = hud.spirit >= 50;
   const lowHp = hud.hp > 0 && hud.hp <= Math.max(1, Math.floor(hud.maxHp * 0.25));
   const isDesert = currentLevel.mechanicId === 'oasis_spring';
   const heatRatio = Math.max(0, Math.min(1, hud.desertHeat / 100));

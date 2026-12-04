@@ -168,7 +168,8 @@ export const GameHud: React.FC<GameHudProps> = ({
     viewport.isTouch &&
     Boolean(onTouchControl) &&
     hud.state === 'playing' &&
-    hud.pendingRelicChoices.length === 0;
+    hud.pendingRelicChoices.length === 0 &&
+    !hud.activeDialogue;
 
   return (
     <div dir="ltr" className="fixed inset-0 pointer-events-none z-10 flex flex-col justify-between hud-safe-inset">
@@ -208,15 +209,21 @@ export const GameHud: React.FC<GameHudProps> = ({
 
           </div>
 
-          <div dir="ltr" className="relative z-[25] w-full flex items-end justify-between gap-2 pointer-events-none select-none">
+          <div dir="ltr" className="relative z-10 w-full flex items-end justify-between gap-2 pointer-events-none select-none">
             {showTouchPads && onTouchControl ? (
-              <TouchLeftDpad lang={lang} onTouchControl={onTouchControl} />
+              <div className="relative z-[25]">
+                <TouchLeftDpad lang={lang} onTouchControl={onTouchControl} />
+              </div>
             ) : (
               <div className="w-1" />
             )}
 
-            <div className="flex-1 flex justify-center px-1">
-              {hud.bossActive && hud.bossHp > 0 && (
+            <div className="relative z-10 flex-1 flex justify-center px-1">
+              {hud.state === 'playing' &&
+                hud.pendingRelicChoices.length === 0 &&
+                !hud.activeDialogue &&
+                hud.bossActive &&
+                hud.bossHp > 0 && (
                 <BossBar
                   lang={lang}
                   bossId={hud.bossId}
@@ -234,14 +241,16 @@ export const GameHud: React.FC<GameHudProps> = ({
             </div>
 
             {showTouchPads && onTouchControl ? (
-              <TouchRightActionPad
-                lang={lang}
-                flasks={hud.flasks}
-                spiritReady={hud.spirit >= 28}
-                dodgeReady={hud.dodgeReady}
-                dodgeCooldownRatio={hud.dodgeCooldownRatio}
-                onTouchControl={onTouchControl}
-              />
+              <div className="relative z-[25]">
+                <TouchRightActionPad
+                  lang={lang}
+                  flasks={hud.flasks}
+                  spiritReady={hud.spirit >= 50}
+                  dodgeReady={hud.dodgeReady}
+                  dodgeCooldownRatio={hud.dodgeCooldownRatio}
+                  onTouchControl={onTouchControl}
+                />
+              </div>
             ) : (
               <div className="w-1" />
             )}

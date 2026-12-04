@@ -43,6 +43,7 @@ const MAX_PROJECTILES = 36;
 const MAX_FLOATING_NUMBERS = 24;
 const MAX_AFTERIMAGES = 16;
 const ROSTAM_DODGE_COOLDOWN = 0.68;
+const MYTHIC_SPIRIT_COST = 50;
 
 export class GameEngine {
   public state: GameState = 'title';
@@ -92,6 +93,7 @@ export class GameEngine {
   public dialogueQueue: DialogueEntry[] = [];
   public activeDialogue: DialogueEntry | null = null;
   public dialogueTimer: number = 0;
+  public activeDialogueDuration: number = 0;
   public floatingBarks: FloatingBark[] = [];
   private barkIdCounter: number = 1;
 
@@ -298,7 +300,14 @@ export class GameEngine {
   private createBoss(level: LevelDef): BossEntity {
     const b = level.boss;
     const initiallyVeiled = b.id === 'div_e_sarab' || b.id === 'azhdaha' || b.id === 'jadugar';
-    const scaledMaxHp = Math.round(b.maxHp * (1 + (level.khanNumber - 1) * 0.1));
+    // Longer, weightier boss duels: +25% HP + battle armor (bypassed during punish windows)
+    const scaledMaxHp = Math.round(b.maxHp * 1.25 * (1 + (level.khanNumber - 1) * 0.1));
+    const baseArmor =
+      b.id === 'shir_e_jiyan'
+        ? 0.28
+        : b.id === 'arzhang' || b.id === 'div_e_sepid'
+        ? 0.40
+        : 0.34;
     return {
       id: b.id,
       name: b.name,
@@ -329,6 +338,10 @@ export class GameEngine {
       vanishCount: 0,
       shielded: b.id === 'arzhang',
       addSpawned: false,
+      armor: baseArmor,
+      comboChainLeft: 0,
+      lastAttackPattern: -1,
+      samePatternStreak: 0,
     };
   }
 
@@ -448,6 +461,7 @@ export class GameEngine {
     this.dialogueQueue = [];
     this.activeDialogue = null;
     this.dialogueTimer = 0;
+    this.activeDialogueDuration = 0;
 
     this.cameraX = 0;
     this.cameraTrauma = 0;
@@ -547,6 +561,14 @@ export class GameEngine {
     }
   }
 
+  private computeDialogueDuration(entry: DialogueEntry | null): number {
+    if (!entry) return 0;
+    const len = Math.max(entry.persianText.length, entry.text.length);
+    // Comfortable reading pace: slower typewriter + calm lingering time (~5.2s to 8.2s)
+    const lengthBased = 2.6 + len * 0.048;
+    return Math.min(8.6, Math.max(5.0, entry.duration * 1.55, lengthBased));
+  }
+
   public queueDialogue(entries: DialogueEntry[]): void {
     if (entries.length > 0) {
       this.player.vx = 0;
@@ -557,7 +579,8 @@ export class GameEngine {
     this.dialogueQueue.push(...entries);
     if (!this.activeDialogue && this.dialogueQueue.length > 0) {
       this.activeDialogue = this.dialogueQueue.shift() || null;
-      this.dialogueTimer = this.activeDialogue ? this.activeDialogue.duration : 0;
+      this.activeDialogueDuration = this.computeDialogueDuration(this.activeDialogue);
+      this.dialogueTimer = this.activeDialogueDuration;
     }
   }
 
@@ -567,9 +590,11 @@ export class GameEngine {
     this.player.jumpBufferTimer = 0;
     if (this.dialogueQueue.length > 0) {
       this.activeDialogue = this.dialogueQueue.shift() || null;
-      this.dialogueTimer = this.activeDialogue ? this.activeDialogue.duration : 0;
+      this.activeDialogueDuration = this.computeDialogueDuration(this.activeDialogue);
+      this.dialogueTimer = this.activeDialogueDuration;
     } else {
       this.activeDialogue = null;
+      this.activeDialogueDuration = 0;
       this.dialogueTimer = 0;
     }
   }
@@ -640,6 +665,8 @@ export class GameEngine {
     slot.color = proj.color;
     slot.reflected = proj.reflected ?? false;
     slot.hideHorse = proj.hideHorse ?? false;
+    slot.hitBoss = false;
+    slot.hitEnemyIds = [];
   }
 
   public addTrauma(amount: number): void {
@@ -905,7 +932,7 @@ export class GameEngine {
 
     // Passive spirit regeneration (boosted by Farr-e Izadi relic & Ram Sanctuary)
     const inRamShelter = this.isPlayerInRamSanctuary();
-    const spiritRegen = (this.hasRelic('farr_izadi') ? 17.5 : 11) + (inRamShelter ? 7.5 : 0);
+    const spiritRegen = (this.hasRelic('farr_izadi') ? 5.2 : 3.2) + (inRamShelter ? 3.5 : 0);
     p.spirit = Math.min(p.maxSpirit, p.spirit + dt * spiritRegen);
 
     // Khan II Thirst Survival vs standard cooling
@@ -1284,7 +1311,7 @@ export class GameEngine {
     if (
       input.mythicJustPressed &&
       p.mythicCooldown <= 0 &&
-      (p.spirit >= 25 ||
+      (p.spirit >= MYTHIC_SPIRIT_COST ||
         nearLantern ||
         this.level.mechanicId === 'zabol_hunt' ||
         this.level.playableHero === 'rakhsh' ||
@@ -1961,7 +1988,7 @@ export class GameEngine {
           e.burnTimer = 3.0;
         }
         this.damageEnemy(e, dmg, p.facing * 170);
-        p.spirit = Math.min(p.maxSpirit, p.spirit + 14);
+        p.spirit = Math.min(p.maxSpirit, p.spirit + 8);
         p.furyTimer = Math.max(p.furyTimer, 2.2);
       }
     }
@@ -1981,7 +2008,7 @@ export class GameEngine {
             b.vy = -85;
             this.damageBoss(22);
             if (b.hp > 0) {
-              p.spirit = Math.min(p.maxSpirit, p.spirit + 25);
+              p.spirit = Math.min(p.maxSpirit, p.spirit + 10);
               this.hitstopTimer = 0.065;
               this.addTrauma(0.42);
               soundEngine.playShieldBreak();
@@ -1999,7 +2026,7 @@ export class GameEngine {
             b.vx = 1 * 150;
             b.backExposedTimer = Math.max(b.backExposedTimer ?? 0, b.state === 'stunned' ? 1.2 : 0.45);
             this.damageBoss(14);
-            p.spirit = Math.min(p.maxSpirit, p.spirit + 12);
+            p.spirit = Math.min(p.maxSpirit, p.spirit + 8);
           }
         }
       }
@@ -2029,7 +2056,7 @@ export class GameEngine {
             b.burnTimer = 3.0;
           }
           this.damageBoss(dmg);
-          p.spirit = Math.min(p.maxSpirit, p.spirit + 12);
+          p.spirit = Math.min(p.maxSpirit, p.spirit + 8);
           p.furyTimer = Math.max(p.furyTimer, 2.2);
         }
       }
@@ -2140,8 +2167,8 @@ export class GameEngine {
     }
 
     const mythicScale = this.hasRelic('derafsh_kaviani') ? 1.35 : 1;
-    p.spirit = Math.max(0, p.spirit - 28);
-    p.mythicCooldown = this.hasRelic('farr_izadi') ? 0.48 : 0.75;
+    p.spirit = Math.max(0, p.spirit - MYTHIC_SPIRIT_COST);
+    p.mythicCooldown = this.hasRelic('farr_izadi') ? 1.65 : 2.45;
     p.mythicCastTimer = 0.36;
     soundEngine.playMythicSkill();
     this.addTrauma(0.3);
@@ -2274,7 +2301,9 @@ export class GameEngine {
         }
 
         if (grappledLantern) {
-          p.spirit = Math.min(p.maxSpirit, p.spirit + 20);
+          // Pure traversal lantern grapple shouldn't punish combat spirit or lock jumping chains
+          p.spirit = Math.min(p.maxSpirit, p.spirit + MYTHIC_SPIRIT_COST - 10);
+          p.mythicCooldown = 0.55;
           p.lassoTarget = { x: grappledLantern.x, y: grappledLantern.y };
           const dx = grappledLantern.x - (p.x + p.w / 2);
           p.vx = Math.max(-250, Math.min(250, dx * 2.15));
@@ -2402,7 +2431,7 @@ export class GameEngine {
               kind: 'millstone',
               x: prop.x - 10,
               y: GROUND_Y - 46,
-              vx: -118,
+              vx: -86,
               vy: -20,
               r: 10,
               damage: 1,
@@ -2467,6 +2496,10 @@ export class GameEngine {
         continue;
       }
 
+      if ((e.lastHitTimer ?? 0) > 0) {
+        e.lastHitTimer = Math.max(0, (e.lastHitTimer ?? 0) - dt);
+      }
+
       // Burn damage over time (Ember of Adur Farnbag relic)
       if (e.burnTimer > 0) {
         e.burnTimer -= dt;
@@ -2526,13 +2559,14 @@ export class GameEngine {
 
       if (e.state === 'patrol') {
         e.stateTimer -= dt;
+        const canInitiateAttack = (e.lastHitTimer ?? 0) <= 0;
         const moveScale = Math.min(1.55, diffScale);
         if (wallBlocked) {
           e.vx = 0;
         } else if (e.archetype === 'prowler') {
           if (absDx < 220) {
             e.vx = Math.sign(dx) * (e.elite ? 108 : 92) * moveScale;
-            if (absDx < 32 && e.stateTimer <= 0 && activeAttackers < maxAttackers) {
+            if (absDx < 32 && e.stateTimer <= 0 && canInitiateAttack && activeAttackers < maxAttackers) {
               e.state = 'windup';
               e.stateTimer = Math.max(0.18, 0.27 / Math.min(1.35, diffScale));
               e.vx = 0;
@@ -2545,14 +2579,14 @@ export class GameEngine {
           if (absDx < 75) e.vx = -Math.sign(dx) * 74 * moveScale;
           else if (absDx > 165 && absDx < 270) e.vx = Math.sign(dx) * 58 * moveScale;
           else e.vx = 0;
-          if (absDx < 245 && e.stateTimer <= 0 && activeAttackers < maxAttackers) {
+          if (absDx < 245 && e.stateTimer <= 0 && canInitiateAttack && activeAttackers < maxAttackers) {
             e.state = 'windup';
             e.stateTimer = Math.max(0.24, 0.34 / Math.min(1.35, diffScale));
             e.vx = 0;
             activeAttackers++;
           }
         } else if (e.archetype === 'lancer') {
-          if (absDx < 195 && Math.abs(p.y - e.y) < 38 && e.stateTimer <= 0 && activeAttackers < maxAttackers) {
+          if (absDx < 195 && Math.abs(p.y - e.y) < 38 && e.stateTimer <= 0 && canInitiateAttack && activeAttackers < maxAttackers) {
             e.state = 'windup';
             e.stateTimer = Math.max(0.26, 0.36 / Math.min(1.35, diffScale));
             e.vx = 0;
@@ -2567,7 +2601,7 @@ export class GameEngine {
             e.vx = 0;
           } else if (absDx < 185) {
             e.vx = Math.sign(dx) * 44 * moveScale;
-            if (absDx < 36 && e.stateTimer <= 0 && activeAttackers < maxAttackers) {
+            if (absDx < 36 && e.stateTimer <= 0 && canInitiateAttack && activeAttackers < maxAttackers) {
               e.state = 'windup';
               e.stateTimer = Math.max(0.24, 0.34 / Math.min(1.35, diffScale));
               e.vx = 0;
@@ -2589,11 +2623,11 @@ export class GameEngine {
               kind: 'arrow',
               x: e.x + (e.facing === 1 ? e.w : 0),
               y: e.y + 12,
-              vx: e.facing * 195 * projScale,
-              vy: -14,
+              vx: e.facing * 134 * Math.min(1.25, projScale),
+              vy: -10,
               r: 4,
               damage: 1,
-              maxLife: 1.7,
+              maxLife: 2.3,
               color: this.level.palette.hazard,
             });
             // Elites & late Khans loose an angled skyward pressure shot!
@@ -2603,11 +2637,11 @@ export class GameEngine {
                 kind: 'arrow',
                 x: e.x + (e.facing === 1 ? e.w : 0),
                 y: e.y + 10,
-                vx: e.facing * 175 * projScale,
-                vy: -78,
+                vx: e.facing * 118 * Math.min(1.25, projScale),
+                vy: -64,
                 r: 4,
                 damage: 1,
-                maxLife: 1.6,
+                maxLife: 2.1,
                 color: this.level.palette.hazard,
               });
             }
@@ -2661,19 +2695,88 @@ export class GameEngine {
     }
   }
 
+  /** Distance- and position-aware boss decision maker (never a robotic 0->1->2 cycle). */
+  private chooseBossAttackPattern(absDx: number, enraged: boolean): number {
+    const b = this.boss;
+    const p = this.player;
+    const playerAirborne = !p.grounded && p.y < GROUND_Y - p.h - 24;
+    const last = b.lastAttackPattern ?? -1;
+    const streak = b.samePatternStreak ?? 0;
+
+    // Score each pattern [0 = lunge/rush, 1 = ranged/mid-strike, 2 = slam/roar/special]
+    let w0 = 1;
+    let w1 = 1;
+    let w2 = 1;
+
+    if (b.id === 'shir_e_jiyan') {
+      if (this.level.playableHero === 'rakhsh') {
+        // Lion dynamically weighs: rushing past Rakhsh toward Rostam (0), pouncing Rakhsh (1), or roaring shockwave when boxed in (2)
+        const distToBed = b.x - SLEEPING_ROSTAM_X;
+        w0 = distToBed > 190 ? (enraged ? 3.2 : 2.4) : 1.1;
+        w1 = absDx < 150 ? (enraged ? 3.0 : 2.3) : 1.5;
+        w2 = absDx < 95 || playerAirborne ? 2.4 : 0.9;
+      } else {
+        w0 = absDx > 110 ? 2.8 : 1.2;
+        w1 = absDx < 120 ? 2.6 : 1.1;
+        w2 = playerAirborne || absDx > 140 ? 2.4 : 1.0;
+      }
+    } else if (b.id === 'div_e_sarab' || b.id === 'azhdaha' || b.id === 'jadugar') {
+      // Mid/long-range bosses favor projectiles when player keeps distance, melee/shockwave when crowded
+      w0 = absDx < 145 ? 2.6 : 1.1;
+      w1 = absDx >= 115 ? 3.0 : 1.0;
+      w2 = absDx < 85 ? 2.8 : enraged ? 1.8 : 1.2;
+    } else {
+      // Heavy melee warlords (Olad, Arzhang, Div-e Sepid): rush at mid-range, hurl at far range, earth-slam up close
+      w0 = absDx >= 85 && absDx <= 210 ? 2.9 : 1.3;
+      w1 = absDx > 145 || playerAirborne ? 2.8 : 0.9;
+      w2 = absDx < 105 ? 3.1 : enraged ? 1.7 : 1.1;
+    }
+
+    // Prevent repeating the exact same attack excessively
+    if (last === 0) w0 *= streak >= 1 ? 0.25 : 0.55;
+    if (last === 1) w1 *= streak >= 1 ? 0.25 : 0.55;
+    if (last === 2) w2 *= streak >= 1 ? 0.25 : 0.55;
+
+    const total = w0 + w1 + w2;
+    let roll = Math.random() * total;
+    let chosen = 0;
+    if (roll < w0) chosen = 0;
+    else if (roll < w0 + w1) chosen = 1;
+    else chosen = 2;
+
+    if (chosen === last) {
+      b.samePatternStreak = streak + 1;
+    } else {
+      b.samePatternStreak = 0;
+    }
+    b.lastAttackPattern = chosen;
+    return chosen;
+  }
+
   private updateBoss(dt: number): void {
     const b = this.boss;
     const p = this.player;
     const diffScale = 1 + this.khanDepth * 0.10;
-    const enraged = b.hp <= b.maxHp * 0.55;
+    const enraged = b.phase === 2 || b.hp <= b.maxHp * 0.5;
 
     if (b.state === 'ko') {
       b.stateTimer -= dt;
       return;
     }
 
-    if (enraged && Math.random() < dt * 14) {
-      this.spawnParticles(b.x + b.w / 2, b.y + b.h * 0.4, 1, '#dc2626', 45, -30, 2);
+    // Lion stays cleanly in the arena (never teleports/disappears back to spawn mid-fight!)
+    b.stalkPhase = false;
+
+    if (enraged && Math.random() < dt * (b.id === 'shir_e_jiyan' ? 20 : 14)) {
+      this.spawnParticles(
+        b.x + b.w / 2 + (Math.random() - 0.5) * b.w * 0.6,
+        b.y + b.h * 0.4,
+        1,
+        b.id === 'shir_e_jiyan' && Math.random() < 0.4 ? '#facc15' : '#dc2626',
+        55,
+        -35,
+        2
+      );
     }
 
     if (b.burnTimer > 0) {
@@ -2688,70 +2791,43 @@ export class GameEngine {
       b.backExposedTimer = Math.max(0, (b.backExposedTimer ?? 0) - dt);
     }
 
-    if (this.level.playableHero === 'rakhsh') {
-      if (b.stalkPhase) {
-        b.stalkTimer = Math.max(0, (b.stalkTimer ?? 0) - dt);
-        b.vx = 0;
-        if (Math.random() < dt * 10) {
-          this.spawnParticles(575 + (Math.random() - 0.5) * 40, GROUND_Y - 14, 1, '#facc15', 20, -25, 2);
-        }
-        if ((b.stalkTimer ?? 0) <= 0) {
-          b.stalkPhase = false;
-          b.state = 'windup';
-          b.attackPattern = 0;
-          b.stateTimer = 0.52;
-          b.windupMaxTimer = 0.52;
-          b.facing = -1;
-          b.x = 575;
-          b.y = GROUND_Y - b.h;
-          this.showBanner('SHIR-E JIYAN STALKS OUT OF THE REEDS!');
-          soundEngine.playBossTelegraph();
-        }
-        return;
-      }
-      if ((b.vanishCount ?? 0) === 0 && b.hp <= b.maxHp * 0.68 && (b.state === 'idle' || b.state === 'recovery')) {
-        b.vanishCount = 1;
-        b.stalkPhase = true;
-        b.stalkTimer = 1.15;
-        b.vx = 0;
-        this.spawnParticles(b.x + b.w / 2, GROUND_Y - 12, 16, '#4d7c3a', 120, 90, 2);
-        return;
-      }
-      if ((b.vanishCount ?? 0) === 1 && b.hp <= b.maxHp * 0.34 && b.state === 'idle') {
-        b.vanishCount = 2;
-        b.stalkPhase = true;
-        b.stalkTimer = 1.15;
-        b.vx = 0;
-        this.spawnParticles(b.x + b.w / 2, GROUND_Y - 12, 16, '#4d7c3a', 120, 90, 2);
-        return;
-      }
-    }
-
     if (b.state === 'stunned') {
       b.stateTimer -= dt;
       b.vx *= 0.85;
+      b.comboChainLeft = 0;
       if (b.stateTimer <= 0) {
         b.state = 'idle';
-        b.stateTimer = Math.max(0.28, (enraged ? 0.38 : 0.50) / diffScale);
+        b.stateTimer = Math.max(0.38, (enraged ? 0.45 : 0.60) / Math.min(1.25, diffScale));
       }
       return;
     }
 
     const dx = p.x + p.w / 2 - (b.x + b.w / 2);
+    const absDx = Math.abs(dx);
     if (b.state === 'idle') {
       if (this.level.playableHero !== 'rakhsh' || (b.backExposedTimer ?? 0) <= 0) {
         b.facing = dx >= 0 ? 1 : -1;
       }
       b.stateTimer -= dt;
-      const stalkSpeed = (enraged ? 82 : 68) * Math.min(1.4, diffScale);
-      if (Math.abs(dx) > 105) b.vx = Math.sign(dx) * stalkSpeed;
-      else if (Math.abs(dx) < 52) b.vx = -Math.sign(dx) * 48;
+      const lionPhase2Boost = b.id === 'shir_e_jiyan' && enraged ? 1.28 : 1;
+      const stalkSpeed = (enraged ? 86 : 68) * Math.min(1.35, diffScale) * lionPhase2Boost;
+      const desiredMin = b.id === 'shir_e_jiyan' ? 46 : 58;
+      const desiredMax = b.id === 'shir_e_jiyan' ? 92 : 112;
+      if (absDx > desiredMax) b.vx = Math.sign(dx) * stalkSpeed;
+      else if (absDx < desiredMin) b.vx = -Math.sign(dx) * (enraged ? 58 : 44);
       else b.vx = 0;
 
       if (b.stateTimer <= 0) {
         b.state = 'windup';
-        b.attackPattern = (b.attackPattern + 1) % 3;
-        const fairWindup = Math.max(enraged ? 0.36 : 0.44, (enraged ? 0.42 : 0.52) / Math.min(1.25, diffScale));
+        b.attackPattern = this.chooseBossAttackPattern(absDx, enraged);
+        b.facing = dx >= 0 ? 1 : -1;
+        // Phase-2 Shir-e Jiyan can chain a fierce second pounce on rush patterns!
+        b.comboChainLeft =
+          b.id === 'shir_e_jiyan' && enraged && (b.attackPattern === 0 || b.attackPattern === 1) ? 1 : 0;
+        const fairWindup = Math.max(
+          enraged ? 0.40 : 0.48,
+          (enraged ? 0.46 : 0.56) / Math.min(1.22, diffScale)
+        );
         b.stateTimer = fairWindup;
         b.windupMaxTimer = fairWindup;
         b.vx = 0;
@@ -2771,12 +2847,22 @@ export class GameEngine {
       }
     } else if (b.state === 'windup') {
       b.stateTimer -= dt;
+      // Track player direction early during windup, then lock in for the final 35% so dodges feel fair
+      const windupMax = Math.max(0.2, b.windupMaxTimer ?? 0.48);
+      if (b.stateTimer > windupMax * 0.35 && (this.level.playableHero !== 'rakhsh' || (b.backExposedTimer ?? 0) <= 0)) {
+        b.facing = dx >= 0 ? 1 : -1;
+        b.targetX = p.x + p.w / 2;
+      }
       if (b.stateTimer <= 0) {
         b.state = 'active';
         this.executeBossAttack();
       }
     } else if (b.state === 'active') {
       b.stateTimer -= dt;
+      // Fierce crimson predatory afterimages during Phase-2 Lion lunges
+      if (b.id === 'shir_e_jiyan' && enraged && Math.abs(b.vx) > 120 && Math.random() < dt * 26) {
+        this.spawnAfterimage(b.x, b.y, b.w, b.h, b.facing, '#dc2626', 'lunge');
+      }
       if (
         (p.dodgeTimer ?? 0) <= 0 &&
         this.overlaps(p.x, p.y, p.w, p.h, b.x + 4, b.y + 4, b.w - 8, b.h - 4)
@@ -2793,9 +2879,10 @@ export class GameEngine {
         b.x = 340;
         b.vx = 135;
         b.vy = -175;
+        b.comboChainLeft = 0;
         b.state = 'recovery';
-        b.stateTimer = 0.72;
-        b.backExposedTimer = 1.1;
+        b.stateTimer = 0.85;
+        b.backExposedTimer = 1.35;
         this.addTrauma(0.5);
         soundEngine.playPlayerHurt();
         hapticsEngine.trigger('damageTaken');
@@ -2816,18 +2903,43 @@ export class GameEngine {
         return;
       }
       if (b.stateTimer <= 0) {
-        b.state = 'recovery';
-        b.stateTimer = Math.max(0.24, (enraged ? 0.38 : 0.52) / diffScale);
-        b.vx = 0;
-        if (this.level.playableHero === 'rakhsh') {
-          b.backExposedTimer = 1.25;
+        // Phase-2 Shir-e Jiyan fierce follow-up chain pounce!
+        if (
+          b.id === 'shir_e_jiyan' &&
+          enraged &&
+          (b.comboChainLeft ?? 0) > 0 &&
+          b.x > SLEEPING_ROSTAM_X + 95
+        ) {
+          b.comboChainLeft = (b.comboChainLeft ?? 1) - 1;
+          b.state = 'windup';
+          b.attackPattern = 1;
+          b.stateTimer = 0.34;
+          b.windupMaxTimer = 0.34;
+          b.facing = dx >= 0 ? 1 : -1;
+          b.vx = 0;
+          b.targetX = p.x + p.w / 2;
+          soundEngine.playBossTelegraph();
+          this.spawnParticles(b.x + b.w / 2, b.y + b.h * 0.4, 12, '#facc15', 110, 80, 2);
+        } else {
+          // Guaranteed, readable attack/punish recovery window (armor drops during recovery!)
+          b.state = 'recovery';
+          b.comboChainLeft = 0;
+          const lionExhausted = b.id === 'shir_e_jiyan' && enraged ? 0.88 : 0.72;
+          b.stateTimer =
+            b.id === 'shir_e_jiyan'
+              ? lionExhausted
+              : Math.max(0.58, (enraged ? 0.66 : 0.80) / Math.min(1.18, diffScale));
+          b.vx = 0;
+          if (this.level.playableHero === 'rakhsh') {
+            b.backExposedTimer = enraged ? 1.65 : 1.35;
+          }
         }
       }
     } else if (b.state === 'recovery') {
       b.stateTimer -= dt;
       if (b.stateTimer <= 0) {
         b.state = 'idle';
-        b.stateTimer = Math.max(0.24, (enraged ? 0.40 : 0.56) / diffScale);
+        b.stateTimer = Math.max(0.36, (enraged ? 0.46 : 0.64) / Math.min(1.22, diffScale));
       }
     }
 
@@ -2845,38 +2957,48 @@ export class GameEngine {
     const b = this.boss;
     const pat = b.attackPattern;
     const diffScale = 1 + this.khanDepth * 0.10;
-    const enraged = b.hp <= b.maxHp * 0.55;
+    const enraged = b.phase === 2 || b.hp <= b.maxHp * 0.5;
     const arenaMid = this.level.bossArenaX + 240;
 
-    // Bespoke AI per Shahnameh Boss
+    // Bespoke AI per Shahnameh Boss (readable projectile speeds + fierce Phase-2 variations)
     switch (b.id) {
       case 'shir_e_jiyan': {
         if (this.level.playableHero === 'rakhsh') {
           if (pat === 0) {
-            // Predator stalks past Rakhsh aiming toward Sleeping Rostam's reed bed
+            // Fierce predatory rush aimed toward Sleeping Rostam's reed bed
             b.facing = -1;
-            b.stateTimer = 0.52;
-            b.vx = -(enraged ? 270 : 235);
-            b.vy = -210;
+            b.stateTimer = enraged ? 0.50 : 0.48;
+            b.vx = -(enraged ? 295 : 225);
+            b.vy = enraged ? -240 : -200;
+            if (enraged) {
+              this.addTrauma(0.32);
+              this.spawnParticles(b.x + b.w / 2, GROUND_Y - 6, 14, '#ef4444', 120, 90, 2);
+            }
           } else if (pat === 1) {
-            b.stateTimer = 0.44;
-            b.vx = b.facing * (enraged ? 285 : 245);
-            b.vy = -170;
+            // Targeted savage pounce directly toward Rakhsh's position
+            b.stateTimer = enraged ? 0.44 : 0.42;
+            b.vx = b.facing * (enraged ? 305 : 235);
+            b.vy = enraged ? -205 : -165;
+            if (enraged) {
+              this.spawnParticles(b.x + b.w / 2, b.y + b.h * 0.5, 10, '#facc15', 110, 80, 2);
+            }
           } else {
+            // Thunderous predatory roar + readable shockwaves (Phase 2 adds a crimson lunge roar!)
             b.stateTimer = 0.40;
-            b.vx = b.facing * 160;
+            b.vx = b.facing * (enraged ? 185 : 145);
+            if (enraged) this.addTrauma(0.35);
             [-1, 1].forEach((dir) => {
               this.spawnProjectile({
                 fromPlayer: false,
                 kind: 'shockwave',
                 x: b.x + b.w / 2 + dir * 20,
                 y: GROUND_Y - 8,
-                vx: dir * 185,
+                vx: dir * (enraged ? 142 : 122),
                 vy: 0,
-                r: 7,
+                r: enraged ? 8 : 7,
                 damage: 1,
-                maxLife: 1.5,
-                color: this.level.palette.accent,
+                maxLife: 2.1,
+                color: enraged ? '#ef4444' : this.level.palette.accent,
               });
             });
           }
@@ -2884,21 +3006,21 @@ export class GameEngine {
         }
         if (pat === 0) {
           b.stateTimer = 0.46;
-          b.vx = b.facing * (enraged ? 285 : 245);
-          b.vy = enraged ? -225 : -198;
+          b.vx = b.facing * (enraged ? 285 : 235);
+          b.vy = enraged ? -230 : -195;
         } else if (pat === 1) {
           b.stateTimer = 0.36;
           [-1, 1].forEach((dir) => {
             this.spawnProjectile({
               fromPlayer: false, kind: 'shockwave',
               x: b.x + b.w / 2 + dir * 20, y: GROUND_Y - 8,
-              vx: dir * 185, vy: 0, r: 7, damage: 1, maxLife: 1.5, color: this.level.palette.accent,
+              vx: dir * (enraged ? 138 : 122), vy: 0, r: 7, damage: 1, maxLife: 2.1, color: enraged ? '#ef4444' : this.level.palette.accent,
             });
           });
         } else {
           b.stateTimer = 0.48;
-          b.vx = b.facing * 190;
-          b.vy = -255;
+          b.vx = b.facing * (enraged ? 215 : 180);
+          b.vy = enraged ? -265 : -240;
           this.addTrauma(0.28);
         }
         break;
@@ -2907,35 +3029,34 @@ export class GameEngine {
       case 'div_e_sarab': {
         if (pat === 0) {
           b.stateTimer = 0.42;
-          b.vx = b.facing * (enraged ? 280 : 250);
+          b.vx = b.facing * (enraged ? 270 : 235);
         } else if (pat === 1) {
-          b.stateTimer = 0.35;
+          b.stateTimer = 0.36;
           this.spawnProjectile({
             fromPlayer: false, kind: 'sun_orb',
             x: b.x + (b.facing === 1 ? b.w : 0), y: b.y + b.h * 0.45,
-            vx: b.facing * 215, vy: -14, r: 6, damage: 1, maxLife: 2.3, color: this.level.palette.hazard,
+            vx: b.facing * 145, vy: -10, r: 6, damage: 1, maxLife: 3.1, color: this.level.palette.hazard,
           });
           if (b.cloneX !== null) {
             this.spawnProjectile({
               fromPlayer: false, kind: 'sun_orb',
               x: b.cloneX, y: b.y + 20,
-              vx: (this.player.x > b.cloneX ? 1 : -1) * 195, vy: -20, r: 5, damage: 1, maxLife: 1.9, color: '#25b0c4',
+              vx: (this.player.x > b.cloneX ? 1 : -1) * 132, vy: -16, r: 5, damage: 1, maxLife: 2.7, color: '#25b0c4',
             });
           }
         } else {
           b.stateTimer = 0.36;
-          // Mirage swap with clone
           if (b.cloneX !== null) {
             const oldX = b.x;
             b.x = b.cloneX;
             b.cloneX = oldX;
           }
-          this.player.desertHeat = Math.min(100, this.player.desertHeat + 18);
+          this.player.desertHeat = Math.min(100, this.player.desertHeat + 16);
           [-1, 1].forEach((dir) => {
             this.spawnProjectile({
               fromPlayer: false, kind: 'shockwave',
               x: b.x + b.w / 2 + dir * 20, y: GROUND_Y - 8,
-              vx: dir * 190, vy: 0, r: 7, damage: 1, maxLife: 1.4, color: '#25b0c4',
+              vx: dir * 130, vy: 0, r: 7, damage: 1, maxLife: 2.0, color: '#25b0c4',
             });
           });
         }
@@ -2945,16 +3066,16 @@ export class GameEngine {
       case 'azhdaha': {
         if (pat === 0) {
           b.stateTimer = 0.45;
-          b.vx = b.facing * (enraged ? 270 : 235);
+          b.vx = b.facing * (enraged ? 265 : 225);
         } else if (pat === 1) {
           b.stateTimer = 0.38;
-          // 3-orb sweeping dragon breath
-          [-14, -65, -115].forEach((vyVal, idx) => {
+          // 3-orb sweeping dragon breath (readable arc speeds)
+          [-12, -55, -95].forEach((vyVal, idx) => {
             if (!enraged && idx === 2) return;
             this.spawnProjectile({
               fromPlayer: false, kind: 'dragon_flame',
               x: b.x + (b.facing === 1 ? b.w : 0), y: b.y + b.h * 0.4,
-              vx: b.facing * (215 - idx * 20), vy: vyVal, r: 6, damage: 1, maxLife: 2.2, color: this.level.palette.hazard,
+              vx: b.facing * (148 - idx * 16), vy: vyVal, r: 6, damage: 1, maxLife: 3.0, color: this.level.palette.hazard,
             });
           });
         } else {
@@ -2966,7 +3087,7 @@ export class GameEngine {
             this.spawnProjectile({
               fromPlayer: false, kind: 'shockwave',
               x: b.x + b.w / 2 + dir * 20, y: GROUND_Y - 8,
-              vx: dir * 195, vy: 0, r: 7, damage: 1, maxLife: 1.4, color: this.level.palette.accent,
+              vx: dir * 135, vy: 0, r: 7, damage: 1, maxLife: 2.0, color: this.level.palette.accent,
             });
           });
         }
@@ -2976,15 +3097,15 @@ export class GameEngine {
       case 'jadugar': {
         if (pat === 0) {
           b.stateTimer = 0.4;
-          b.vx = b.facing * (b.veiled ? 210 : 265);
+          b.vx = b.facing * (b.veiled ? 200 : 255);
         } else if (pat === 1) {
-          b.stateTimer = 0.35;
-          [-24, -105].forEach((vyVal, idx) => {
+          b.stateTimer = 0.36;
+          [-18, -82].forEach((vyVal, idx) => {
             if (!enraged && idx === 1) return;
             this.spawnProjectile({
               fromPlayer: false, kind: 'hex_goblet',
               x: b.x + (b.facing === 1 ? b.w : 0), y: b.y + 16,
-              vx: b.facing * 205, vy: vyVal, r: 6, damage: 1, maxLife: 2.2, color: '#d84a6b',
+              vx: b.facing * 138, vy: vyVal, r: 6, damage: 1, maxLife: 3.0, color: '#d84a6b',
             });
           });
         } else {
@@ -3004,7 +3125,7 @@ export class GameEngine {
             this.spawnProjectile({
               fromPlayer: false, kind: 'shockwave',
               x: b.x + b.w / 2 + dir * 20, y: GROUND_Y - 8,
-              vx: dir * 185, vy: 0, r: 7, damage: 1, maxLife: 1.4, color: '#d84a6b',
+              vx: dir * 128, vy: 0, r: 7, damage: 1, maxLife: 2.0, color: '#d84a6b',
             });
           });
         }
@@ -3014,15 +3135,15 @@ export class GameEngine {
       case 'olad': {
         if (pat === 0) {
           b.stateTimer = 0.45;
-          b.vx = b.facing * (enraged ? 295 : 265);
+          b.vx = b.facing * (enraged ? 285 : 250);
           b.vy = -210;
         } else if (pat === 1) {
-          b.stateTimer = 0.35;
-          [-18, -95].forEach((vyVal) => {
+          b.stateTimer = 0.36;
+          [-14, -76].forEach((vyVal) => {
             this.spawnProjectile({
               fromPlayer: false, kind: 'sun_orb',
               x: b.x + (b.facing === 1 ? b.w : 0), y: b.y + 18,
-              vx: b.facing * 225 * Math.min(1.3, diffScale), vy: vyVal, r: 5, damage: 1, maxLife: 2.0, color: '#f59e0b',
+              vx: b.facing * 150 * Math.min(1.2, diffScale), vy: vyVal, r: 5, damage: 1, maxLife: 2.8, color: '#f59e0b',
             });
           });
         } else {
@@ -3040,7 +3161,7 @@ export class GameEngine {
             this.spawnProjectile({
               fromPlayer: false, kind: 'shockwave',
               x: b.x + b.w / 2 + dir * 20, y: GROUND_Y - 8,
-              vx: dir * 200, vy: 0, r: 7, damage: 1, maxLife: 1.4, color: '#f59e0b',
+              vx: dir * 138, vy: 0, r: 7, damage: 1, maxLife: 2.0, color: '#f59e0b',
             });
           });
         }
@@ -3050,13 +3171,13 @@ export class GameEngine {
       case 'arzhang': {
         if (pat === 0) {
           b.stateTimer = 0.48;
-          b.vx = b.facing * (enraged ? 285 : 245);
+          b.vx = b.facing * (enraged ? 275 : 240);
         } else if (pat === 1) {
           b.stateTimer = 0.36;
           this.spawnProjectile({
             fromPlayer: false, kind: 'millstone',
             x: b.x + (b.facing === 1 ? b.w : 0), y: b.y + 18,
-            vx: b.facing * 215, vy: -120, r: 10, damage: 1, maxLife: 2.4, color: '#f6ad55',
+            vx: b.facing * 146, vy: -108, r: 10, damage: 1, maxLife: 3.1, color: '#f6ad55',
           });
         } else {
           b.stateTimer = 0.4;
@@ -3066,7 +3187,7 @@ export class GameEngine {
             this.spawnProjectile({
               fromPlayer: false, kind: 'shockwave',
               x: b.x + b.w / 2 + dir * 20, y: GROUND_Y - 8,
-              vx: dir * 210, vy: 0, r: 8, damage: 1, maxLife: 1.5, color: '#f6ad55',
+              vx: dir * 142, vy: 0, r: 8, damage: 1, maxLife: 2.1, color: '#f6ad55',
             });
           });
         }
@@ -3076,7 +3197,7 @@ export class GameEngine {
       case 'div_e_sepid': {
         if (pat === 0) {
           b.stateTimer = b.phase === 2 ? 0.52 : 0.44;
-          b.vx = b.facing * (b.phase === 2 ? 315 : 255);
+          b.vx = b.facing * (b.phase === 2 ? 305 : 250);
           b.vy = b.phase === 2 ? -230 : -198;
         } else if (pat === 1) {
           b.stateTimer = 0.38;
@@ -3085,7 +3206,7 @@ export class GameEngine {
             this.spawnProjectile({
               fromPlayer: false, kind: 'millstone',
               x: b.x + (b.facing === 1 ? b.w : 0), y: b.y + 20,
-              vx: b.facing * (220 - m * 35), vy: -110 - m * 65, r: 10, damage: 1, maxLife: 2.5, color: this.level.palette.hazard,
+              vx: b.facing * (150 - m * 26), vy: -102 - m * 55, r: 10, damage: 1, maxLife: 3.2, color: this.level.palette.hazard,
             });
           }
         } else {
@@ -3095,7 +3216,7 @@ export class GameEngine {
             this.spawnProjectile({
               fromPlayer: false, kind: 'shockwave',
               x: b.x + b.w / 2 + dir * 22, y: GROUND_Y - 8,
-              vx: dir * (b.phase === 2 ? 235 : 195), vy: 0, r: 8, damage: 1, maxLife: 1.6, color: '#f59e0b',
+              vx: dir * (b.phase === 2 ? 156 : 134), vy: 0, r: 8, damage: 1, maxLife: 2.2, color: '#f59e0b',
             });
           });
         }
@@ -3200,32 +3321,45 @@ export class GameEngine {
         }
         for (const e of this.enemies) {
           if (e.state === 'ko') continue;
+          if (!proj.active) break;
+          if (proj.hitEnemyIds && proj.hitEnemyIds.includes(e.id)) continue;
           if (this.overlaps(proj.x - proj.r, proj.y - proj.r, proj.r * 2, proj.r * 2, e.x, e.y, e.w, e.h)) {
+            if (proj.hitEnemyIds) proj.hitEnemyIds.push(e.id);
             e.shieldBroken = true;
             e.state = 'stunned';
-            e.stateTimer = 1.8;
+            e.stateTimer = 1.6;
             this.damageEnemy(e, proj.damage, Math.sign(proj.vx || 1) * 140);
             if (proj.kind !== 'rakhsh_summon') proj.active = false;
           }
         }
         if (
+          proj.active &&
+          !proj.hitBoss &&
           this.bossArenaLocked &&
           b.state !== 'ko' &&
           this.overlaps(proj.x - proj.r, proj.y - proj.r, proj.r * 2, proj.r * 2, b.x, b.y, b.w, b.h)
         ) {
+          proj.hitBoss = true;
           b.veiled = false;
-          if (proj.kind === 'kamand_rope' || proj.kind === 'rakhsh_summon' || proj.reflected) {
+          if (proj.kind === 'rakhsh_summon') {
+            // Rakhsh Rush strikes cleanly ONCE and gallops right past the boss instead of pushing/one-shotting!
             b.state = 'stunned';
-            b.stateTimer = 2.1;
-          }
-          if (b.id === 'olad' && proj.kind === 'kamand_rope' && b.hp <= b.maxHp * 0.35) {
-            this.showBanner('OLAD BOUND IN THE 60-COIL KAMAND!');
-            this.score += 250;
-            this.damageBoss(b.hp);
-          } else {
+            b.stateTimer = 1.05;
             this.damageBoss(proj.damage);
+          } else {
+            if (proj.kind === 'kamand_rope' || proj.reflected) {
+              b.state = 'stunned';
+              b.stateTimer = 1.7;
+            }
+            if (b.id === 'olad' && proj.kind === 'kamand_rope' && b.hp <= b.maxHp * 0.35) {
+              this.showBanner('OLAD BOUND IN THE 60-COIL KAMAND!');
+              this.score += 250;
+              this.damageBoss(b.hp, false, true);
+            } else {
+              this.damageBoss(proj.damage);
+            }
+            proj.active = false;
           }
-          if (proj.kind !== 'rakhsh_summon') proj.active = false;
         }
       } else {
         if (this.overlaps(proj.x - proj.r, proj.y - proj.r, proj.r * 2, proj.r * 2, p.x + 2, p.y + 2, p.w - 4, p.h - 4)) {
@@ -3245,6 +3379,13 @@ export class GameEngine {
     e.hp -= amount;
     if (!silentDot) {
       e.hitFlashTimer = 0.06;
+      e.lastHitTimer = 0.5;
+      // Cancel basic enemy attack immediately if hit during windup or active frames
+      if (e.state === 'windup' || e.state === 'active') {
+        e.state = 'patrol';
+        e.stateTimer = Math.max(e.stateTimer, 0.52);
+        e.vy = Math.min(e.vy, -45);
+      }
       e.vx = knockbackVx;
       this.hitstopTimer = 0.032;
       this.addTrauma(0.24);
@@ -3281,24 +3422,35 @@ export class GameEngine {
     }
   }
 
-  public damageBoss(amount: number, silentDot: boolean = false): void {
+  public damageBoss(amount: number, silentDot: boolean = false, ignoreArmor: boolean = false): void {
     const b = this.boss;
     if (b.state === 'ko') return;
-    b.hp = Math.max(0, b.hp - amount);
+
+    // Boss Battle Armor reduces raw blows while active/guarding, encouraging players to punish recovery/stun windows!
+    const inPunishWindow = b.state === 'recovery' || b.state === 'stunned' || (b.backExposedTimer ?? 0) > 0;
+    const armor = !silentDot && !ignoreArmor && !inPunishWindow ? (b.armor ?? 0.32) : 0;
+    const finalDmg = Math.max(1, Math.round(amount * (1 - armor)));
+
+    b.hp = Math.max(0, b.hp - finalDmg);
     if (!silentDot) {
       b.hitFlashTimer = 0.06;
-      b.hitReactTimer = 0.34;
-      this.hitstopTimer = 0.055;
-      this.addTrauma(0.38);
-      this.cameraKickX += this.player.facing * 4.5;
+      b.hitReactTimer = inPunishWindow ? 0.34 : 0.20;
+      this.hitstopTimer = inPunishWindow ? 0.058 : 0.036;
+      this.addTrauma(inPunishWindow ? 0.40 : 0.24);
+      this.cameraKickX += this.player.facing * (inPunishWindow ? 4.5 : 2.6);
       this.comboCount += 1;
       this.comboDecayTimer = 2.8;
-      soundEngine.playHeavyHit();
-      hapticsEngine.trigger('hitHeavy');
-      this.spawnParticles(b.x + b.w / 2, b.y + b.h / 2, 18, '#b91c1c', 135, 150, 3);
+      if (armor > 0) {
+        soundEngine.playShieldClang();
+        this.spawnParticles(b.x + b.w / 2, b.y + b.h * 0.45, 10, '#cbd5e1', 110, 130, 2);
+      } else {
+        soundEngine.playHeavyHit();
+      }
+      hapticsEngine.trigger(inPunishWindow ? 'hitHeavy' : 'hitLight');
+      this.spawnParticles(b.x + b.w / 2, b.y + b.h / 2, inPunishWindow ? 20 : 12, '#b91c1c', 135, 150, 3);
       this.bossGhostHoldTimer = 0.22;
-      const isBossCrit = amount >= 28 || b.state === 'stunned';
-      this.spawnFloatingNumber(b.x + b.w / 2, b.y - 6, `${Math.round(amount)}`, isBossCrit ? 'crit' : 'damage');
+      const isBossCrit = inPunishWindow && (finalDmg >= 24 || b.state === 'stunned');
+      this.spawnFloatingNumber(b.x + b.w / 2, b.y - 6, `${finalDmg}`, isBossCrit ? 'crit' : 'damage');
     }
 
     // Universal Phase-2 Awakening at <= 50% HP with aura shockwave & hit-stop
@@ -3317,6 +3469,8 @@ export class GameEngine {
       this.spawnFloatingNumber(b.x + b.w / 2, b.y - 16, 'FURY!', 'crit');
       if (b.id === 'div_e_sepid') {
         this.showBanner('DIV-E SEPID IS MAIMED — DESPERATE GRAPPLE FURY!');
+      } else if (b.id === 'shir_e_jiyan') {
+        this.showBanner('SHIR-E JIYAN ROARS — BLOODLUST PHASE II!');
       } else {
         this.showBanner('BOSS ENRAGED — PHASE II');
       }
@@ -3608,7 +3762,7 @@ export class GameEngine {
       relics: [...this.relics],
       pendingRelicChoices: [...this.pendingRelicChoices],
       activeDialogue: this.activeDialogue,
-      dialogueDuration: this.activeDialogue ? this.activeDialogue.duration : 0,
+      dialogueDuration: this.activeDialogue ? this.activeDialogueDuration : 0,
       dialogueRemaining: Math.max(0, this.dialogueTimer),
       dodgeCooldownRatio: Math.min(
         1,

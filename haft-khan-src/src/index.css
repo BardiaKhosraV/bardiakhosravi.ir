@@ -137,11 +137,17 @@
 @keyframes dialogueScrollEnter {
   0% {
     opacity: 0;
-    transform: translateY(14px) scale(0.965);
+    transform: translateY(14px) scale(0.975);
+    filter: blur(2.5px);
+  }
+  60% {
+    opacity: 1;
+    filter: blur(0);
   }
   100% {
     opacity: 1;
     transform: translateY(0) scale(1);
+    filter: blur(0);
   }
 }
 
@@ -149,10 +155,23 @@
   0% {
     opacity: 1;
     transform: translateY(0) scale(1);
+    filter: blur(0);
   }
   100% {
     opacity: 0;
-    transform: translateY(10px) scale(0.975);
+    transform: translateY(10px) scale(0.98);
+    filter: blur(2px);
+  }
+}
+
+@keyframes dialogueLineFade {
+  0% {
+    opacity: 0.15;
+    transform: translateY(2px);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0);
   }
 }
 
@@ -227,11 +246,15 @@
 }
 
 .dialogue-scroll-enter {
-  animation: dialogueScrollEnter 230ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+  animation: dialogueScrollEnter 380ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
 }
 
 .dialogue-scroll-exit {
-  animation: dialogueScrollExit 220ms cubic-bezier(0.4, 0, 1, 1) forwards;
+  animation: dialogueScrollExit 360ms cubic-bezier(0.4, 0, 0.2, 1) forwards;
+}
+
+.dialogue-line-fade {
+  animation: dialogueLineFade 240ms ease-out forwards;
 }
 
 .dialogue-portrait-pop {

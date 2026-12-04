@@ -106,7 +106,7 @@ export const PauseModal: React.FC<PauseModalProps> = React.memo(({
       role="dialog"
       aria-modal="true"
       aria-labelledby="pause-modal-title"
-      className="modal-backdrop-enter fixed inset-0 flex items-center justify-center bg-[#04050a]/86 pointer-events-auto z-20 p-3"
+      className="modal-backdrop-enter fixed inset-0 flex items-center justify-center bg-[#04050a]/86 pointer-events-auto z-[40] p-3"
     >
       <div
         dir={isFa ? 'rtl' : 'ltr'}

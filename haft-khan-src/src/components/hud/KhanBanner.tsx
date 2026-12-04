@@ -54,6 +54,7 @@ const BANNER_FA_MAP: Record<string, string> = {
   'PROTECT SLEEPING ROSTAM! INTERCEPT WITH [J] FORE-HOOVES!': 'از رستمِ خفته پاسداری کن! راهِ شیر را ببند!',
   'DIV-E SEPID IS MAIMED — DESPERATE GRAPPLE FURY!': 'دیوِ سپید زخمی شد — خشمِ مرگبارِ نبردِ تن‌به‌تن!',
   'BOSS ENRAGED — PHASE II': 'خشمِ اهریمنی — فازِ دومِ نبرد!',
+  'SHIR-E JIYAN ROARS — BLOODLUST PHASE II!': 'غرشِ خونینِ شیرِ ژیان — فازِ دومِ نبرد!',
   'ONAGER HUNTED! THE OATH TO RAKHSH': 'گور شکار شد! پیمانِ رستم با رخش',
   'ONAGER SNARED! RIDE TO REEDBED CAMP →': 'گور به کمند افتاد! سوی اردوگاهِ نیزار بتاز ←',
   'OLAD BOUND IN THE 60-COIL KAMAND!': 'اولاد در کمندِ شصت‌خم اسیر شد!',

@@ -780,6 +780,27 @@ export function drawDetailedBoss(
   const breath = Math.round(Math.sin(t * 4) * 1.5);
 
   if (b.id === 'shir_e_jiyan') {
+    const lionPhase2 = b.phase === 2 && b.state !== 'ko';
+    if (lionPhase2) {
+      // Fiercer, slightly larger enraged silhouette + crimson claw slash arcs on active lunges
+      const snarlPulse = 1 + Math.sin(t * 14) * 0.025;
+      ctx.scale(1.12 * snarlPulse, 1.12);
+      if (b.state === 'active') {
+        ctx.save();
+        ctx.lineCap = 'round';
+        ctx.strokeStyle = 'rgba(220, 38, 38, 0.72)';
+        ctx.lineWidth = 4;
+        ctx.beginPath();
+        ctx.arc(24, -22, 24, -1.05, 0.85);
+        ctx.stroke();
+        ctx.strokeStyle = 'rgba(254, 240, 138, 0.88)';
+        ctx.lineWidth = 1.6;
+        ctx.beginPath();
+        ctx.arc(26, -22, 26, -0.9, 0.7);
+        ctx.stroke();
+        ctx.restore();
+      }
+    }
     const atlas = getShirEJiyanAtlas();
     if (atlas.ready && atlas.image) {
       // Atlas frames face left naturally; flip horizontally against b.facing
@@ -798,6 +819,13 @@ export function drawDetailedBoss(
         LION_CELL_W,
         LION_CELL_H
       );
+      if (lionPhase2 && !flash) {
+        // Blazing molten predator eyes & mane fury sparks
+        ctx.fillStyle = '#fef08a';
+        ctx.fillRect(-20, -34, 4, 2);
+        ctx.fillStyle = 'rgba(239, 68, 68, 0.55)';
+        ctx.fillRect(-22, -35, 8, 4);
+      }
       ctx.restore();
       return;
     }

@@ -22,7 +22,7 @@ interface DialogueOverlayProps {
   onDismiss: () => void;
 }
 
-const EXIT_MS = 220;
+const EXIT_MS = 360;
 
 const TONE_STYLES: Record<
   SpeakerTone,
@@ -71,10 +71,10 @@ const TONE_STYLES: Record<
 
 function getCharPauseMs(ch: string, baseMs: number): number {
   if (ch === '❖' || ch === '؟' || ch === '!' || ch === '?' || ch === '.') {
-    return baseMs + 145;
+    return baseMs + 195;
   }
   if (ch === '،' || ch === ',' || ch === ':' || ch === '؛' || ch === '—') {
-    return baseMs + 80;
+    return baseMs + 115;
   }
   return baseMs;
 }
@@ -133,7 +133,7 @@ export const DialogueOverlay: React.FC<DialogueOverlayProps> = React.memo(({
         const enterT = window.setTimeout(() => {
           phaseRef.current = 'shown';
           setPhase('shown');
-        }, 240);
+        }, 380);
         return () => window.clearTimeout(enterT);
       }
     } else if (renderedRef.current) {
@@ -175,26 +175,24 @@ export const DialogueOverlay: React.FC<DialogueOverlayProps> = React.memo(({
 
     setRevealedCount(1);
     const totalChars = fullText.length;
-    const durMs = Math.max(1400, (rendered.duration || lastDurationRef.current || 3.4) * 1000);
-    // Reserve ~42% of total duration for calm reading after typewriter finishes
-    const targetRevealBudget = Math.min(2100, Math.max(650, durMs * 0.56));
-    const baseCharMs = Math.max(12, Math.min(26, targetRevealBudget / Math.max(1, totalChars)));
+    const durMs = Math.max(4600, (lastDurationRef.current || rendered.duration * 1.55 || 5.2) * 1000);
+    // Deliberate, poetic Shahnameh pacing (~36-52ms/char), leaving calm reading time before auto-fade
+    const targetRevealBudget = Math.min(4400, Math.max(1500, durMs * 0.62));
+    const baseCharMs = Math.max(34, Math.min(54, targetRevealBudget / Math.max(1, totalChars)));
 
     let idx = 1;
     let nextAt = performance.now() + baseCharMs;
 
     const tick = (now: number) => {
       if (now >= nextAt) {
-        // Advance 1 char (or 2 on very long lines)
-        const step = totalChars > 110 ? 2 : 1;
-        idx = Math.min(totalChars, idx + step);
+        idx = Math.min(totalChars, idx + 1);
         setRevealedCount(idx);
         if (idx >= totalChars) {
           rafRef.current = null;
           return;
         }
         const ch = fullText[idx - 1] || '';
-        if (idx % 3 === 1 && ch.trim() !== '') {
+        if (idx % 2 === 1 && ch.trim() !== '') {
           const isBossSpeaker = getSpeakerTone(rendered.speaker, rendered.isRostam) === 'boss';
           soundEngine.playDialogueTick(isBossSpeaker);
         }
@@ -266,8 +264,8 @@ export const DialogueOverlay: React.FC<DialogueOverlayProps> = React.memo(({
     : 'bottom-[34px] md:bottom-[42px]';
 
   const widthClass = isTouch || isShort
-    ? 'w-[min(350px,calc(100vw-256px))] min-w-[180px]'
-    : 'w-[min(540px,calc(100vw-56px))]';
+    ? 'w-[min(460px,calc(100vw-44px))]'
+    : 'w-[min(560px,calc(100vw-56px))]';
 
   const animClass =
     phase === 'exiting'
@@ -284,7 +282,7 @@ export const DialogueOverlay: React.FC<DialogueOverlayProps> = React.memo(({
 
   return (
     <div
-      className={`fixed left-1/2 -translate-x-1/2 z-20 pointer-events-none transition-[bottom] duration-300 ease-out ${bottomOffsetClass} ${widthClass}`}
+      className={`fixed left-1/2 -translate-x-1/2 z-[30] pointer-events-none transition-[bottom,opacity] duration-300 ease-out ${bottomOffsetClass} ${widthClass}`}
     >
       <div
         role="button"
@@ -379,8 +377,9 @@ export const DialogueOverlay: React.FC<DialogueOverlayProps> = React.memo(({
             </div>
 
             <p
+              key={fullText}
               dir={isFa ? 'rtl' : 'ltr'}
-              className={`text-[11.5px] sm:text-[13px] md:text-[14px] text-[#fbf1da] leading-[1.55] drop-shadow-[0_1px_2px_rgba(0,0,0,0.9)] ${
+              className={`dialogue-line-fade text-[11.5px] sm:text-[13px] md:text-[14px] text-[#fbf1da] leading-[1.6] drop-shadow-[0_1px_2px_rgba(0,0,0,0.9)] ${
                 isFa ? 'font-shahnameh text-right' : 'italic text-left'
               }`}
             >

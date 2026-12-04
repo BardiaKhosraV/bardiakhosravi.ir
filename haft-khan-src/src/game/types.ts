@@ -287,6 +287,8 @@ export interface EnemyEntity {
   /** Patrol bounds: the solid ledge the enemy spawned on (enemies never cross pits). */
   minX?: number;
   maxX?: number;
+  /** 0.5s flinch lockout after being struck — cancels & blocks basic enemy attacks. */
+  lastHitTimer?: number;
 }
 
 export interface BossEntity {
@@ -324,6 +326,13 @@ export interface BossEntity {
   stalkPhase?: boolean;
   windupMaxTimer?: number;
   phaseShiftTimer?: number;
+  /** Battle armor mitigation (0..0.45) active outside stunned/recovery/backExposed punish windows. */
+  armor?: number;
+  /** Chained follow-up lunge count (used by Shir-e Jiyan Phase 2 double-pounce). */
+  comboChainLeft?: number;
+  /** Smart AI history to avoid predictable loops. */
+  lastAttackPattern?: number;
+  samePatternStreak?: number;
 }
 
 export interface RamGuardianEntity {
@@ -360,6 +369,9 @@ export interface ProjectileEntity {
   color: string;
   reflected?: boolean;
   hideHorse?: boolean;
+  /** Prevents piercing moves like Rakhsh Rush from multi-hitting the same target every frame. */
+  hitBoss?: boolean;
+  hitEnemyIds?: number[];
 }
 
 export interface Particle {

@@ -39,7 +39,7 @@ export const GameOverModal: React.FC<GameOverModalProps> = React.memo(({
       role="dialog"
       aria-modal="true"
       aria-labelledby="outcome-modal-title"
-      className="modal-backdrop-enter fixed inset-0 flex items-center justify-center bg-[#04050a]/90 pointer-events-auto z-20 p-3"
+      className="modal-backdrop-enter fixed inset-0 flex items-center justify-center bg-[#04050a]/90 pointer-events-auto z-[40] p-3"
     >
       <div
         dir={isFa ? 'rtl' : 'ltr'}
