@@ -302,17 +302,43 @@ export function renderGame(
     if (engine.level.playableHero === 'rakhsh') {
       drawPlayableRakhsh(ctx, engine.player, camX, t);
     } else if (engine.level.mechanicId === 'oasis_spring') {
-      let desertPose: RostamThirstPose = 'sword';
+      const p = engine.player;
+      const isMovingOrAir = Math.abs(p.vx) > 10 || !p.grounded;
+      let exclusivePose: RostamThirstPose | null = null;
+
       if (engine.khan2Phase === 'collapse') {
-        desertPose = engine.khan2Timer > 1.7 ? 'prayer' : 'collapsed';
-      } else if (engine.khan2Phase === 'oasis_wash' || (engine.khan2Phase === 'oasis_hunt' && engine.khan2Timer > 0.1)) {
-        desertPose = 'wash';
+        exclusivePose = engine.khan2Timer > 1.7 ? 'prayer' : 'collapsed';
+      } else if (engine.khan2Phase === 'oasis_hunt' && engine.khan2Timer > 0.1) {
+        // Animated 2-frame oasis splash right after pressing J/K beside Rakhsh
+        exclusivePose = Math.floor(t * 6.5) % 2 === 0 ? 'wash_a' : 'wash_b';
       } else if (engine.khan2Phase === 'oasis_hunt') {
-        desertPose = 'bow';
-      } else if (engine.khan2Phase === 'march' || engine.player.desertHeat >= 48) {
-        desertPose = Math.floor(engine.player.walkDist * 0.8) % 2 === 0 ? 'stagger_a' : 'stagger_b';
+        if (p.mythicCastTimer > 0) {
+          // 3-beat shot animation: Draw -> Release -> Follow-Through
+          if (p.mythicCastTimer > 0.34) {
+            exclusivePose = 'bow_draw';
+          } else if (p.mythicCastTimer > 0.16) {
+            exclusivePose = 'bow_release';
+          } else {
+            exclusivePose = 'bow_follow';
+          }
+        } else if (!isMovingOrAir) {
+          // Poised kneeling aim with subtle living draw/cape cadence when stationary
+          exclusivePose = Math.sin(t * 2.8) > -0.15 ? 'bow_draw' : 'bow_nock';
+        }
       }
-      drawDesertRostam(ctx, engine.player, camX, t, desertPose);
+
+      if (exclusivePose) {
+        drawDesertRostam(ctx, p, camX, t, exclusivePose);
+      } else {
+        // Use Rostam's full 6-frame walk/run, 4-frame idle, jump & dodge atlas from the other Khans!
+        const desertWeariness =
+          engine.khan2Phase === 'march'
+            ? Math.max(0.35, Math.min(1, p.desertHeat / 85))
+            : engine.khan2Phase === 'track_ram' && p.desertHeat >= 50
+            ? Math.min(0.8, (p.desertHeat - 45) / 55)
+            : 0;
+        drawDetailedRostam(ctx, p, camX, t, engine.level.mechanicId, desertWeariness);
+      }
     } else {
       drawDetailedRostam(ctx, engine.player, camX, t, engine.level.mechanicId);
     }

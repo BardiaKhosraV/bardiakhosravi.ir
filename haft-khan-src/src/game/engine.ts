@@ -552,6 +552,7 @@ export class GameEngine {
       this.player.vx = 0;
       this.player.attackBufferTimer = 0;
       this.player.jumpBufferTimer = 0;
+      this.floatingBarks = [];
     }
     this.dialogueQueue.push(...entries);
     if (!this.activeDialogue && this.dialogueQueue.length > 0) {
@@ -561,6 +562,9 @@ export class GameEngine {
   }
 
   public dismissDialogue(): void {
+    this.player.vx = 0;
+    this.player.attackBufferTimer = 0;
+    this.player.jumpBufferTimer = 0;
     if (this.dialogueQueue.length > 0) {
       this.activeDialogue = this.dialogueQueue.shift() || null;
       this.dialogueTimer = this.activeDialogue ? this.activeDialogue.duration : 0;
@@ -1480,8 +1484,11 @@ export class GameEngine {
 
   private fireOasisBowArrow(): void {
     const p = this.player;
-    p.mythicCooldown = 0.45;
-    p.mythicCastTimer = 0.34;
+    p.mythicCooldown = 0.48;
+    p.mythicCastTimer = 0.44;
+    if (p.grounded) {
+      p.vx *= 0.2;
+    }
     soundEngine.playSwing();
     const spawnX = p.x + (p.facing === 1 ? p.w + 4 : -4);
     this.spawnProjectile({

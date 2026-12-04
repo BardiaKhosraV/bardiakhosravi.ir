@@ -101,6 +101,7 @@ export const DialogueOverlay: React.FC<DialogueOverlayProps> = React.memo(({
   const phaseRef = useRef<'entering' | 'shown' | 'exiting'>('shown');
   const prevSpeakerRef = useRef<string | null>(null);
   const exitTimerRef = useRef<number | null>(null);
+  const lastAdvanceAtRef = useRef<number>(0);
   const rafRef = useRef<number | null>(null);
   const lastDurationRef = useRef<number>(dialogueDuration || 3.5);
   const lastRemainingRef = useRef<number>(dialogueRemaining || 0);
@@ -214,9 +215,14 @@ export const DialogueOverlay: React.FC<DialogueOverlayProps> = React.memo(({
   const isComplete = revealedCount >= fullText.length;
 
   const handleCardInteract = useCallback(
-    (e: React.MouseEvent | React.TouchEvent) => {
+    (e: React.SyntheticEvent) => {
+      e.preventDefault();
       e.stopPropagation();
       if (!rendered) return;
+      const now = typeof performance !== 'undefined' ? performance.now() : Date.now();
+      if (now - lastAdvanceAtRef.current < 180) return;
+      lastAdvanceAtRef.current = now;
+
       if (!isComplete) {
         if (rafRef.current !== null) {
           cancelAnimationFrame(rafRef.current);
@@ -229,6 +235,15 @@ export const DialogueOverlay: React.FC<DialogueOverlayProps> = React.memo(({
       onDismiss();
     },
     [rendered, isComplete, fullText.length, onDismiss]
+  );
+
+  const handleCardKeyDown = useCallback(
+    (e: React.KeyboardEvent<HTMLDivElement>) => {
+      if (e.key === 'Enter' || e.key === ' ') {
+        handleCardInteract(e);
+      }
+    },
+    [handleCardInteract]
   );
 
   if (!rendered) return null;
@@ -244,14 +259,15 @@ export const DialogueOverlay: React.FC<DialogueOverlayProps> = React.memo(({
     ? Math.max(0, Math.min(1, lastRemainingRef.current / Math.max(0.25, lastDurationRef.current)))
     : 0;
 
-  // Position cleanly in the open upper-center sky so it NEVER overlaps controls, BossBar, or ground combat
-  const topOffsetClass = isTouch || isShort
-    ? 'top-[54px] sm:top-[64px]'
-    : 'top-[76px] md:top-[84px]';
+  // Since combat & boss attacks freeze while dialogue is active, anchor cleanly in lower-center
+  // with generous side margin on touch devices so left/right medallions stay untouched.
+  const bottomOffsetClass = isTouch || isShort
+    ? 'bottom-[16px] sm:bottom-[22px]'
+    : 'bottom-[34px] md:bottom-[42px]';
 
   const widthClass = isTouch || isShort
-    ? 'w-[min(390px,calc(100vw-24px))]'
-    : 'w-[min(520px,calc(100vw-48px))]';
+    ? 'w-[min(350px,calc(100vw-256px))] min-w-[180px]'
+    : 'w-[min(540px,calc(100vw-56px))]';
 
   const animClass =
     phase === 'exiting'
@@ -260,7 +276,7 @@ export const DialogueOverlay: React.FC<DialogueOverlayProps> = React.memo(({
       ? 'dialogue-scroll-enter'
       : '';
 
-  const portraitSizeClass = isShort ? 'w-10 h-10 sm:w-11 sm:h-11' : 'w-12 h-12 sm:w-14 sm:h-14';
+  const portraitSizeClass = isShort ? 'w-9 h-9 sm:w-11 sm:h-11' : 'w-11 h-11 sm:w-14 sm:h-14';
   const visibleText = fullText.slice(0, revealedCount);
 
   // Align portrait on right for RTL Persian, left for LTR English (or flipped for boss drama on desktop)
@@ -268,13 +284,14 @@ export const DialogueOverlay: React.FC<DialogueOverlayProps> = React.memo(({
 
   return (
     <div
-      className={`fixed left-1/2 -translate-x-1/2 z-20 pointer-events-none transition-[top] duration-300 ease-out ${topOffsetClass} ${widthClass}`}
+      className={`fixed left-1/2 -translate-x-1/2 z-20 pointer-events-none transition-[bottom] duration-300 ease-out ${bottomOffsetClass} ${widthClass}`}
     >
       <div
         role="button"
         tabIndex={0}
         aria-label={isFa ? 'ادامه گفتگو' : 'Advance dialogue'}
         onClick={handleCardInteract}
+        onKeyDown={handleCardKeyDown}
         className={`relative pointer-events-auto cursor-pointer select-none rounded-lg border ${styles.border} bg-[#070912]/92 shadow-[0_12px_34px_rgba(0,0,0,0.85)] overflow-visible ${animClass}`}
         style={{
           backgroundImage: `${styles.cardGlow}, linear-gradient(180deg, rgba(16,19,32,0.95) 0%, rgba(7,9,16,0.97) 100%)`,

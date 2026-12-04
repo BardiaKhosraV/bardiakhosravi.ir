@@ -246,9 +246,10 @@ export function selectRostamSleepCol(pose: RostamSleepPose): number {
 }
 
 // =============================================================================
-// KHAN II THIRST / DESERT / ARCHERY / WASH ATLAS (96x78 per cell, anchor=(46, 74), 4 cols x 2 rows)
-// Row 0: Zupin Stagger A, Stagger B, Kneeling Prayer, Parched Sand Collapse
-// Row 1: Upright Sword Resolve, Persian Bow & Arrow Aim, Kneeling Oasis Splash
+// KHAN II EXCLUSIVE DESERT / OASIS / ARCHERY ATLAS (96x78 per cell, anchor=(46, 74), 4 cols x 2 rows)
+// Standard movement, idle, jump & dodge use rostam_atlas.webp for silky 6-frame animation.
+// Row 0: Kneeling Prayer, Parched Sand Collapse, Oasis Wash Scoop (A), Oasis Water Splash (B)
+// Row 1: 4-Frame Kneeling Persian Bow Sequence — Nock, Full Draw, Arrow Release, Follow-Through
 // =============================================================================
 export const ROSTAM_THIRST_CELL_W = 96;
 export const ROSTAM_THIRST_CELL_H = 78;
@@ -256,30 +257,33 @@ export const ROSTAM_THIRST_ANCHOR_X = 46;
 export const ROSTAM_THIRST_GROUND_Y = 74;
 
 export type RostamThirstPose =
-  | 'stagger_a'
-  | 'stagger_b'
   | 'prayer'
   | 'collapsed'
-  | 'sword'
-  | 'bow'
-  | 'wash';
+  | 'wash_a'
+  | 'wash_b'
+  | 'bow_nock'
+  | 'bow_draw'
+  | 'bow_release'
+  | 'bow_follow';
 
 export function selectRostamThirstFrame(pose: RostamThirstPose): { row: number; col: number } {
   switch (pose) {
-    case 'stagger_a':
-      return { row: 0, col: 0 };
-    case 'stagger_b':
-      return { row: 0, col: 1 };
     case 'prayer':
-      return { row: 0, col: 2 };
+      return { row: 0, col: 0 };
     case 'collapsed':
+      return { row: 0, col: 1 };
+    case 'wash_a':
+      return { row: 0, col: 2 };
+    case 'wash_b':
       return { row: 0, col: 3 };
-    case 'sword':
+    case 'bow_nock':
       return { row: 1, col: 0 };
-    case 'bow':
+    case 'bow_draw':
       return { row: 1, col: 1 };
-    case 'wash':
+    case 'bow_release':
       return { row: 1, col: 2 };
+    case 'bow_follow':
+      return { row: 1, col: 3 };
   }
 }
 

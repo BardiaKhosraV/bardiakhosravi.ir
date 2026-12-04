@@ -301,7 +301,8 @@ export function drawDetailedRostam(
   p: PlayerEntity,
   camX: number,
   t: number,
-  mechanicId: string
+  mechanicId: string,
+  desertWeariness: number = 0
 ): void {
   const cx = Math.round(p.x + p.w / 2 - camX);
   const bottomY = Math.round(p.y + p.h);
@@ -317,6 +318,11 @@ export function drawDetailedRostam(
   ctx.globalAlpha = 1;
   ctx.translate(cx, bottomY);
   ctx.scale(p.facing * p.scaleX, p.scaleY);
+  if (desertWeariness > 0.05 && p.grounded && !mounted) {
+    // Organic desert heat stoop & labored stride sway without breaking Rostam's 6-frame walk cycle
+    const sway = Math.abs(p.vx) > 8 ? Math.sin(p.walkDist * 2.2) * 0.025 * desertWeariness : Math.sin(t * 2.2) * 0.015 * desertWeariness;
+    ctx.transform(1, 0, -(0.075 * desertWeariness + sway), 1 - 0.03 * desertWeariness, 0, 0);
+  }
 
   // Active Mythic Ability Sacred Halo (Farr-e Izadi)
   if (p.mythicActiveTimer > 0) {
@@ -1379,6 +1385,22 @@ export function drawDesertRostam(
     const flash = p.hitFlashTimer > 0;
     const srcImg = flash && atlas.flashCanvas ? atlas.flashCanvas : atlas.image;
     const { row, col } = selectRostamThirstFrame(pose);
+    const isBowPose = pose.startsWith('bow_');
+    const breathY =
+      pose === 'prayer' || pose === 'bow_nock' || pose === 'bow_draw'
+        ? Math.sin(t * 3.2) * 0.014
+        : 0;
+    if (breathY !== 0) {
+      ctx.scale(1, 1 + breathY);
+    }
+    if (isBowPose && pose === 'bow_draw') {
+      // Subtle golden sheen along drawn arrow tip when poised to shoot
+      ctx.save();
+      ctx.globalAlpha = 0.22 + Math.sin(t * 8) * 0.12;
+      ctx.fillStyle = '#fde047';
+      ctx.fillRect(28, -36, 7, 2);
+      ctx.restore();
+    }
     ctx.imageSmoothingEnabled = false;
     ctx.drawImage(
       srcImg,

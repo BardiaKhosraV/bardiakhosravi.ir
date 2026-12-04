@@ -415,6 +415,12 @@ export default function App() {
       keysHeldRef.current.add(code);
 
       if (!wasHeld) {
+        const dialogueBlocking = engine.state === 'playing' && engine.activeDialogue !== null;
+        if (dialogueBlocking && (code === 'Space' || code === 'Enter')) {
+          e.preventDefault();
+          handlersRef.current.handleDismissDialogue();
+          return;
+        }
         if (code === 'Space' || code === 'KeyW' || code === 'ArrowUp') {
           jumpJustPressedRef.current = true;
         }
