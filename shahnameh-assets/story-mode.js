@@ -1,7 +1,7 @@
 
 (function () {
   "use strict";
-  var S = JSON.parse(document.getElementById("shData").textContent).sections;
+  var S = window.SH_DATA.sections;
   var FAMOUS = [[1, 13], [2, 7], [2, 3], [1, 0], [3, 3], [131, 8], [557, 65], [52, 108], [13, 71], [24, 1]];
 
   /* Corrected standard Persian orthography for all titles */
