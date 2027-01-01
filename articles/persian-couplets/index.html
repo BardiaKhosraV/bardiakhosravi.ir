@@ -461,7 +461,7 @@ p:last-child {
 .bayt-pair {
   font-family: 'Gulzar', Georgia, serif;
   font-weight: 400;
-  font-size: clamp(1.32rem, 1.95vw, 1.6rem);
+  font-size: clamp(1.42rem, 2.1vw, 1.62rem);
   line-height: 2.35;
   padding-top: 0.15em;
   display: grid;
@@ -523,7 +523,7 @@ p:last-child {
 .folio-verse {
   font-family: 'Gulzar', Georgia, serif;
   font-weight: 400;
-  font-size: clamp(1.25rem, 1.65vw, 1.44rem);
+  font-size: clamp(1.36rem, 1.8vw, 1.48rem);
   line-height: 2.3;
   padding-top: 0.14em;
   display: flex;
@@ -738,7 +738,7 @@ h3.table-verse {
   margin: 0 auto 28px;
   padding: 14px 16px;
   border: 1px solid var(--hair);
-  border-radius: 10px;
+  border-radius: 0;
   background: rgba(201, 162, 63, 0.06);
   display: flex;
   flex-wrap: wrap;
@@ -751,7 +751,7 @@ h3.table-verse {
   background: rgba(38, 34, 23, 0.85);
   color: var(--ink);
   border: 1px solid rgba(201, 162, 63, 0.38);
-  border-radius: 8px;
+  border-radius: 0;
   padding: 10px 14px;
   font-family: 'Vazirmatn', system-ui, sans-serif;
   font-size: 0.95rem;
@@ -778,7 +778,7 @@ h3.table-verse {
   background: transparent;
   color: var(--accent-text);
   border: 1px solid var(--hair);
-  border-radius: 6px;
+  border-radius: 0;
   padding: 4px 10px;
   font-family: 'Vazirmatn', system-ui, sans-serif;
   font-size: 0.82rem;
@@ -794,7 +794,7 @@ h3.table-verse {
   text-align: center;
   color: var(--mute);
   border: 1px dashed var(--hair);
-  border-radius: 10px;
+  border-radius: 0;
 }
 .is-filtered-out {
   display: none !important;
@@ -807,7 +807,7 @@ h3.table-verse {
   padding: 18px 20px;
   border: 1px solid var(--hair);
   border-right: 3px solid var(--accent);
-  border-radius: 10px;
+  border-radius: 0;
   background: rgba(201, 162, 63, 0.05);
   display: flex;
   flex-wrap: wrap;
@@ -833,7 +833,7 @@ h3.table-verse {
 .craft-bridge-btn {
   display: inline-block;
   padding: 7px 14px;
-  border-radius: 8px;
+  border-radius: 0;
   border: 1px solid rgba(201, 162, 63, 0.45);
   background: rgba(201, 162, 63, 0.12);
   color: var(--accent-text);
@@ -899,9 +899,331 @@ h3.table-verse {
   }
 }
 
+
+/* ===== Mobile-Native Bar Chart (replaces tiny scaled SVG under 820px) ===== */
+.mobile-bars {
+  display: none;
+  list-style: none;
+  margin-top: 16px;
+}
+.mobile-bar-row {
+  padding: 10px 0;
+  border-bottom: 1px solid rgba(201, 162, 63, 0.16);
+}
+.mobile-bar-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 12px;
+  margin-bottom: 6px;
+  font-size: 0.94rem;
+}
+.mobile-bar-poet {
+  color: var(--ink);
+  font-weight: 600;
+}
+.mobile-bar-val {
+  color: var(--accent-text);
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+}
+.mobile-bar-track {
+  width: 100%;
+  height: 10px;
+  background: rgba(201, 162, 63, 0.10);
+}
+.mobile-bar-fill {
+  height: 100%;
+  display: block;
+}
+
+/* ===== Search-Active Mode (brings matching couplets straight up on mobile) ===== */
+body.is-search-active .hero-editorial,
+body.is-search-active .intro-chart-sec,
+body.is-search-active .craft-bridge {
+  display: none !important;
+}
+
+/* ===== Footer Nav Touch Targets (44px floor) ===== */
+.site-footer-nav {
+  margin-top: 56px;
+  padding-top: 18px;
+  border-top: 1px solid var(--hair);
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  align-items: center;
+  gap: 4px 6px;
+  font-size: 0.92rem;
+}
+.site-footer-nav a {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  padding: 0 12px;
+}
+.site-footer-nav .nav-sep {
+  color: var(--mute);
+  opacity: 0.55;
+  user-select: none;
+}
+
+@media (max-width: 820px) {
+  header.hero {
+    margin-bottom: 48px;
+  }
+  .frontispiece {
+    margin-bottom: 28px;
+  }
+  section.sec {
+    margin-top: 56px;
+  }
+  .couplet-filter-bar {
+    margin: 0 auto 24px;
+    padding: 12px;
+  }
+  .chart-wrap svg {
+    display: none;
+  }
+  .mobile-bars {
+    display: block;
+  }
+  .couplets-table td.verse-cell {
+    font-size: 1.34rem;
+  }
+
+  /* Stack Misreadings Comparison Table cleanly on mobile */
+  .misread-table-wrap {
+    overflow-x: visible;
+  }
+  .misread-table,
+  .misread-table tbody {
+    display: block;
+    width: 100%;
+  }
+  .misread-table thead {
+    display: none;
+  }
+  .misread-table tbody tr {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    padding: 18px 0;
+    border-bottom: 1px solid var(--hair);
+  }
+  .misread-table tbody td {
+    display: block;
+    padding: 0;
+    border: 0;
+    min-width: 0;
+    width: 100%;
+    white-space: normal;
+  }
+  .misread-table td.wrong-cell::before {
+    content: "خوانش رایج: ";
+    font-size: 0.82rem;
+    font-weight: 700;
+    color: var(--mute);
+    display: block;
+    margin-bottom: 2px;
+  }
+  .misread-table td.right-cell {
+    font-size: 1.34rem;
+  }
+  .misread-table td.right-cell::before {
+    content: "ضبط صحیح: ";
+    font-family: 'Vazirmatn', system-ui, sans-serif;
+    font-size: 0.82rem;
+    font-weight: 700;
+    color: var(--accent-text);
+    display: block;
+    line-height: 1.5;
+    margin-bottom: 2px;
+  }
+  .misread-table td.poet-cell {
+    font-size: 0.88rem;
+    color: var(--mute);
+  }
+}
+
+@media (max-width: 520px) {
+  .sec-heading::after {
+    display: none;
+  }
+  .folio-stat {
+    padding: 4px 6px;
+  }
+  .folio-stat .stat-lbl {
+    font-size: 0.78rem;
+  }
+}
+
+
+/* ===== Reading Progress Bar (2px Safavid Gold, GPU-composited RTL) ===== */
+.read-progress {
+  position: fixed;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: 2px;
+  background: var(--accent);
+  transform-origin: right center;
+  transform: scaleX(0);
+  z-index: 60;
+  pointer-events: none;
+  will-change: transform;
+}
+
+/* ===== Section Anchor Offset ===== */
+section[id] {
+  scroll-margin-top: 20px;
+}
+
+/* ===== Subtle One-Tap Copy Couplet Action ===== */
+.copy-bayt-btn {
+  margin-top: 6px;
+  align-self: flex-start;
+  background: transparent;
+  color: var(--mute);
+  border: 1px solid rgba(201, 162, 63, 0.28);
+  border-radius: 0;
+  padding: 4px 10px;
+  min-height: 34px;
+  font-family: 'Vazirmatn', system-ui, sans-serif;
+  font-size: 0.78rem;
+  cursor: pointer;
+  transition: color 0.15s ease, border-color 0.15s ease, background 0.15s ease;
+}
+.copy-bayt-btn:hover,
+.copy-bayt-btn:focus-visible {
+  color: var(--accent-text);
+  border-color: var(--accent);
+  background: rgba(201, 162, 63, 0.08);
+  outline: none;
+}
+.copy-bayt-btn.is-copied {
+  color: var(--ink);
+  border-color: var(--accent);
+  background: rgba(201, 162, 63, 0.18);
+}
+
+/* ===== Scroll-Revealed Bottom Thumb Dock (0px Sharp Manuscript Glass) ===== */
+.mobile-dock {
+  position: fixed;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  z-index: 50;
+  background: rgba(38, 34, 23, 0.94);
+  -webkit-backdrop-filter: blur(10px);
+  backdrop-filter: blur(10px);
+  border-top: 1px solid var(--accent);
+  padding: 6px 12px calc(6px + env(safe-area-inset-bottom, 0px));
+  transform: translateY(115%);
+  opacity: 0;
+  pointer-events: none;
+  transition: transform 0.22s ease, opacity 0.22s ease;
+}
+.mobile-dock.is-visible {
+  transform: translateY(0);
+  opacity: 1;
+  pointer-events: auto;
+}
+.mobile-dock-inner {
+  max-width: 620px;
+  margin: 0 auto;
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+}
+.dock-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-height: 44px;
+  padding: 0 10px;
+  background: rgba(201, 162, 63, 0.07);
+  color: var(--ink);
+  border: 1px solid var(--hair);
+  border-radius: 0;
+  font-family: 'Vazirmatn', system-ui, sans-serif;
+  font-size: 0.86rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+.dock-btn:hover,
+.dock-btn:focus-visible,
+.dock-btn[aria-expanded="true"] {
+  border-color: var(--accent);
+  color: var(--accent-text);
+  background: rgba(201, 162, 63, 0.16);
+  outline: none;
+}
+
+/* ===== Upward Section Jump Sheet ===== */
+.dock-sheet {
+  position: fixed;
+  left: 12px;
+  right: 12px;
+  bottom: calc(64px + env(safe-area-inset-bottom, 0px));
+  max-width: 596px;
+  margin: 0 auto;
+  z-index: 55;
+  background: rgba(30, 27, 18, 0.98);
+  -webkit-backdrop-filter: blur(12px);
+  backdrop-filter: blur(12px);
+  border: 1px solid var(--accent);
+  padding: 8px;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 6px;
+}
+.dock-sheet[hidden] {
+  display: none;
+}
+.dock-sheet a {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  min-height: 44px;
+  padding: 8px 12px;
+  text-decoration: none;
+  color: var(--ink);
+  border: 1px solid rgba(201, 162, 63, 0.22);
+  font-size: 0.86rem;
+  background: rgba(201, 162, 63, 0.04);
+}
+.dock-sheet a:hover,
+.dock-sheet a:focus-visible {
+  border-color: var(--accent);
+  color: var(--accent-text);
+  background: rgba(201, 162, 63, 0.14);
+}
+.dock-sheet a.dock-sheet-wide {
+  grid-column: 1 / -1;
+  color: var(--accent-text);
+  border-color: rgba(201, 162, 63, 0.45);
+}
+
+@media (max-width: 820px) {
+  body {
+    padding-bottom: calc(96px + env(safe-area-inset-bottom, 0px));
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .mobile-dock,
+  .copy-bayt-btn,
+  .couplet-filter-input {
+    transition: none;
+  }
+}
+
 </style>
 </head>
 <body>
+<div id="read-progress" class="read-progress" aria-hidden="true"></div>
 
 <header class="hero">
   <div class="frontispiece">
@@ -928,8 +1250,17 @@ h3.table-verse {
         <span class="stat-lbl">غلط مشهور اصلاح‌شده</span>
       </div>
     </div>
+<div class="couplet-filter-bar" role="search" aria-label="جستجوی ابیات">
+  <input type="search" id="couplet-search" class="couplet-filter-input" placeholder="جستجوی سریع در ۵۰ بیت (مثلاً: شنیدن کی بود، افتادگی، سعدی…)" aria-label="جستجوی بیت یا شاعر" autocomplete="off">
+  <div class="couplet-filter-meta">
+    <span id="couplet-count">نمایش ۵۰ از ۵۰ بیت</span>
+    <button type="button" id="couplet-clear" class="couplet-filter-clear" hidden>پاک کردن</button>
+  </div>
+</div>
+<p id="couplet-empty" class="couplet-empty-msg" hidden>بیتی با این عبارت پیدا نشد. املای ساده‌تر یا نام شاعر را امتحان کنید.</p>
   </div>
 
+  <div class="hero-editorial">
   <figure>
     <div class="plate-frame">
       <img src="/articles/persian-couplets/plate-manuscript.webp" alt="نسخه خطی مذهب فارسی همراه با قلم نی و دوات فیروزه‌ای روی میز چوبی" width="1376" height="768" fetchpriority="high" decoding="async">
@@ -953,9 +1284,10 @@ h3.table-verse {
       </p>
     </div>
   </div>
+  </div>
 </header>
 
-<section class="sec">
+<section class="sec intro-chart-sec">
   <div class="sec-heading">
     <svg class="star-mark" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 1.5L14.2 8.2L20.5 5.5L16.8 11.2L23 12L16.8 12.8L20.5 18.5L14.2 15.8L12 22.5L9.8 15.8L3.5 18.5L7.2 12.8L1 12L7.2 11.2L3.5 5.5L9.8 8.2Z"/></svg>
     <h2>کفهٔ ترازو به نفع سعدی و صائب است</h2>
@@ -1020,20 +1352,20 @@ h3.table-verse {
         <text x="404" y="349" text-anchor="end" font-size="14" font-weight="700" fill="#D4CBB3">۵۷۰</text>
       </g>
     </svg>
+    <ul class="mobile-bars" aria-label="تعداد ضرب‌المثل‌های منظوم هفت شاعر برتر فارسی">
+      <li class="mobile-bar-row"><div class="mobile-bar-head"><span class="mobile-bar-poet">سعدی</span><span class="mobile-bar-val">۲٬۱۱۵</span></div><div class="mobile-bar-track"><span class="mobile-bar-fill" style="width:100%;background:#C9A23F"></span></div></li>
+      <li class="mobile-bar-row"><div class="mobile-bar-head"><span class="mobile-bar-poet">صائب تبریزی</span><span class="mobile-bar-val">۱٬۸۱۷</span></div><div class="mobile-bar-track"><span class="mobile-bar-fill" style="width:85.9%;background:#C9A23F"></span></div></li>
+      <li class="mobile-bar-row"><div class="mobile-bar-head"><span class="mobile-bar-poet">نظامی گنجوی</span><span class="mobile-bar-val">۹۱۴</span></div><div class="mobile-bar-track"><span class="mobile-bar-fill" style="width:43.2%;background:#7D96AE"></span></div></li>
+      <li class="mobile-bar-row"><div class="mobile-bar-head"><span class="mobile-bar-poet">حافظ شیرازی</span><span class="mobile-bar-val">۷۸۰</span></div><div class="mobile-bar-track"><span class="mobile-bar-fill" style="width:36.9%;background:#7D96AE"></span></div></li>
+      <li class="mobile-bar-row"><div class="mobile-bar-head"><span class="mobile-bar-poet">سنایی غزنوی</span><span class="mobile-bar-val">۷۶۸</span></div><div class="mobile-bar-track"><span class="mobile-bar-fill" style="width:36.3%;background:#6B6452"></span></div></li>
+      <li class="mobile-bar-row"><div class="mobile-bar-head"><span class="mobile-bar-poet">فردوسی</span><span class="mobile-bar-val">۶۸۷</span></div><div class="mobile-bar-track"><span class="mobile-bar-fill" style="width:32.5%;background:#6B6452"></span></div></li>
+      <li class="mobile-bar-row"><div class="mobile-bar-head"><span class="mobile-bar-poet">مولانا</span><span class="mobile-bar-val">۵۷۰</span></div><div class="mobile-bar-track"><span class="mobile-bar-fill" style="width:27.0%;background:#6B6452"></span></div></li>
+    </ul>
     <figcaption>تعداد ضرب‌المثل‌های منظوم و ارسال‌المثل در آثار هفت شاعر نخست (واحد: تعداد مثل ثبت‌شده). منبع: <a href="https://jpll.ui.ac.ir/article_16412.html" target="_blank" rel="noopener noreferrer">پژوهش حسن ذوالفقاری، مجلهٔ پژوهش‌های ادب عرفانی دانشگاه اصفهان</a>.</figcaption>
   </figure>
 </section>
 
-<div class="couplet-filter-bar" role="search" aria-label="جستجوی ابیات">
-  <input type="search" id="couplet-search" class="couplet-filter-input" placeholder="جستجوی سریع در ۵۰ بیت (مثلاً: شنیدن کی بود، افتادگی، سعدی…)" aria-label="جستجوی بیت یا شاعر" autocomplete="off">
-  <div class="couplet-filter-meta">
-    <span id="couplet-count">نمایش ۵۰ از ۵۰ بیت</span>
-    <button type="button" id="couplet-clear" class="couplet-filter-clear" hidden>پاک کردن</button>
-  </div>
-</div>
-<p id="couplet-empty" class="couplet-empty-msg" hidden>بیتی با این عبارت پیدا نشد. املای ساده‌تر یا نام شاعر را امتحان کنید.</p>
-
-<section class="sec">
+<section id="tier-1" class="sec">
   <div class="sec-heading">
     <svg class="star-mark" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 1.5L14.2 8.2L20.5 5.5L16.8 11.2L23 12L16.8 12.8L20.5 18.5L14.2 15.8L12 22.5L9.8 15.8L3.5 18.5L7.2 12.8L1 12L7.2 11.2L3.5 5.5L9.8 8.2Z"/></svg>
     <h2>ردیف ۱ تا ۱۵: ابیات فراگیر و همگانی</h2>
@@ -1260,7 +1592,7 @@ h3.table-verse {
   </ol>
 </section>
 
-<section class="sec">
+<section id="tier-2" class="sec">
   <div class="sec-heading">
     <svg class="star-mark" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 1.5L14.2 8.2L20.5 5.5L16.8 11.2L23 12L16.8 12.8L20.5 18.5L14.2 15.8L12 22.5L9.8 15.8L3.5 18.5L7.2 12.8L1 12L7.2 11.2L3.5 5.5L9.8 8.2Z"/></svg>
     <h2>ردیف ۱۶ تا ۳۰: ضرب‌المثل‌های طلایی محاوره</h2>
@@ -1462,7 +1794,7 @@ h3.table-verse {
   </div>
 </aside>
 
-<section class="sec">
+<section id="tier-3" class="sec">
   <div class="sec-heading">
     <svg class="star-mark" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 1.5L14.2 8.2L20.5 5.5L16.8 11.2L23 12L16.8 12.8L20.5 18.5L14.2 15.8L12 22.5L9.8 15.8L3.5 18.5L7.2 12.8L1 12L7.2 11.2L3.5 5.5L9.8 8.2Z"/></svg>
     <h2>ردیف ۳۱ تا ۵۰: حکمت‌های پرکاربرد و ابیات نکته‌دار</h2>
@@ -1607,7 +1939,7 @@ h3.table-verse {
   </div>
 </section>
 
-<section class="full-bleed-band">
+<section id="misreadings" class="full-bleed-band">
   <div class="sec-heading">
     <svg class="star-mark" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 1.5L14.2 8.2L20.5 5.5L16.8 11.2L23 12L16.8 12.8L20.5 18.5L14.2 15.8L12 22.5L9.8 15.8L3.5 18.5L7.2 12.8L1 12L7.2 11.2L3.5 5.5L9.8 8.2Z"/></svg>
     <h2>ابیاتی که امروزه اشتباه خوانده می‌شوند</h2>
@@ -1624,8 +1956,8 @@ h3.table-verse {
     <figcaption>تصحیح و بازگشت به نسخه‌های معتبر؛ مقابلهٔ روایت‌های محاوره‌ای با دیوان‌های انتقادی.</figcaption>
   </figure>
 
-  <div class="table-wrap">
-    <table>
+  <div class="table-wrap misread-table-wrap">
+    <table class="misread-table">
       <thead>
         <tr>
           <th>خوانش اشتباه یا رایج در محاوره</th>
@@ -1707,8 +2039,11 @@ h3.table-verse {
   </ol>
 </section>
 
-<nav aria-label="مسیرهای سایت" style="margin-top:56px;padding-top:20px;border-top:1px solid rgba(201,162,63,.30);text-align:center;font-size:.9rem;line-height:2">
-  <a href="/crafts/">همهٔ آثار</a> · <a href="/shahnameh/">شاهنامهٔ فردوسی</a> · <a href="/haft-khan/">بازی هفت‌خوان</a> · <a href="/">Bardia Khosravi</a>
+<nav class="site-footer-nav" aria-label="مسیرهای سایت">
+  <a href="/crafts/">همهٔ آثار</a><span class="nav-sep" aria-hidden="true">·</span>
+  <a href="/shahnameh/">شاهنامهٔ فردوسی</a><span class="nav-sep" aria-hidden="true">·</span>
+  <a href="/haft-khan/">بازی هفت‌خوان</a><span class="nav-sep" aria-hidden="true">·</span>
+  <a href="/">بردیا خسروی</a>
 </nav>
 
 <script>
@@ -1748,6 +2083,7 @@ h3.table-verse {
 
   function applyFilter() {
     var q = norm(input.value);
+    document.body.classList.toggle('is-search-active', !!q);
     var terms = q ? q.split(' ') : [];
     var shown = 0;
 
@@ -1776,6 +2112,171 @@ h3.table-verse {
     input.value = '';
     applyFilter();
     input.focus();
+  });
+})();
+</script>
+
+
+<div id="dock-sheet" class="dock-sheet" role="menu" aria-label="پرش سریع به بخش‌ها" hidden>
+  <a href="#tier-1" role="menuitem"><span>ردیف ۱ تا ۱۵</span><span>فراگیر</span></a>
+  <a href="#tier-2" role="menuitem"><span>ردیف ۱۶ تا ۳۰</span><span>محاوره</span></a>
+  <a href="#tier-3" role="menuitem"><span>ردیف ۳۱ تا ۵۰</span><span>نکته‌دار</span></a>
+  <a href="#misreadings" role="menuitem"><span>غلط‌های رایج</span><span>۸ بیت</span></a>
+  <a href="/shahnameh/" class="dock-sheet-wide" role="menuitem"><span>نسخهٔ مصور شاهنامهٔ فردوسی</span><span>↗</span></a>
+</div>
+
+<div id="mobile-dock" class="mobile-dock" role="region" aria-label="دسترسی سریع">
+  <div class="mobile-dock-inner">
+    <button type="button" id="dock-search-btn" class="dock-btn">جستجو</button>
+    <button type="button" id="dock-toc-btn" class="dock-btn" aria-expanded="false" aria-controls="dock-sheet">فهرست</button>
+    <button type="button" id="dock-top-btn" class="dock-btn">↑ بالا</button>
+  </div>
+</div>
+
+
+<script>
+(function () {
+  var reducedMotion = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  var scrollBehavior = reducedMotion ? 'auto' : 'smooth';
+
+  // 1. Reading progress bar (2px Safavid gold)
+  var bar = document.getElementById('read-progress');
+  var ticking = false;
+  function updateProgress() {
+    ticking = false;
+    if (!bar) return;
+    var doc = document.documentElement;
+    var max = doc.scrollHeight - window.innerHeight;
+    var ratio = max > 0 ? Math.min(1, Math.max(0, window.scrollY / max)) : 0;
+    bar.style.transform = 'scaleX(' + ratio.toFixed(4) + ')';
+  }
+  window.addEventListener('scroll', function () {
+    if (!ticking) {
+      ticking = true;
+      window.requestAnimationFrame(updateProgress);
+    }
+  }, { passive: true });
+  updateProgress();
+
+  // 2. Scroll-revealed bottom dock (hidden while hero search is visible or keyboard is active)
+  var dock = document.getElementById('mobile-dock');
+  var sheet = document.getElementById('dock-sheet');
+  var filterBar = document.querySelector('.couplet-filter-bar');
+  var searchInput = document.getElementById('couplet-search');
+  var tocBtn = document.getElementById('dock-toc-btn');
+  var searchBtn = document.getElementById('dock-search-btn');
+  var topBtn = document.getElementById('dock-top-btn');
+
+  var filterInView = true;
+  var inputFocused = false;
+
+  function closeSheet() {
+    if (sheet) sheet.hidden = true;
+    if (tocBtn) tocBtn.setAttribute('aria-expanded', 'false');
+  }
+
+  function syncDock() {
+    if (!dock) return;
+    var show = !filterInView && !inputFocused;
+    dock.classList.toggle('is-visible', show);
+    if (!show) closeSheet();
+  }
+
+  if (filterBar && 'IntersectionObserver' in window) {
+    var io = new IntersectionObserver(function (entries) {
+      filterInView = entries[0].isIntersecting;
+      syncDock();
+    }, { threshold: 0.05 });
+    io.observe(filterBar);
+  }
+
+  if (searchInput) {
+    searchInput.addEventListener('focus', function () { inputFocused = true; syncDock(); });
+    searchInput.addEventListener('blur', function () { inputFocused = false; syncDock(); });
+  }
+
+  if (searchBtn && searchInput) {
+    searchBtn.addEventListener('click', function () {
+      closeSheet();
+      searchInput.scrollIntoView({ behavior: scrollBehavior, block: 'center' });
+      setTimeout(function () { searchInput.focus(); }, reducedMotion ? 0 : 260);
+    });
+  }
+
+  if (tocBtn && sheet) {
+    tocBtn.addEventListener('click', function (e) {
+      e.stopPropagation();
+      var opening = sheet.hidden;
+      sheet.hidden = !opening;
+      tocBtn.setAttribute('aria-expanded', opening ? 'true' : 'false');
+    });
+    sheet.addEventListener('click', function (e) {
+      if (e.target.closest('a')) closeSheet();
+    });
+    document.addEventListener('click', function (e) {
+      if (!sheet.hidden && !sheet.contains(e.target) && e.target !== tocBtn) closeSheet();
+    });
+    document.addEventListener('keydown', function (e) {
+      if (e.key === 'Escape') closeSheet();
+    });
+  }
+
+  if (topBtn) {
+    topBtn.addEventListener('click', function () {
+      closeSheet();
+      window.scrollTo({ top: 0, behavior: scrollBehavior });
+    });
+  }
+
+  // 3. One-tap copy couplet button on all 50 items
+  function copyText(text, onDone) {
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      navigator.clipboard.writeText(text).then(onDone, function () { fallbackCopy(text, onDone); });
+    } else {
+      fallbackCopy(text, onDone);
+    }
+  }
+  function fallbackCopy(text, onDone) {
+    var ta = document.createElement('textarea');
+    ta.value = text;
+    ta.setAttribute('readonly', '');
+    ta.style.position = 'fixed';
+    ta.style.opacity = '0';
+    document.body.appendChild(ta);
+    ta.select();
+    try { document.execCommand('copy'); } catch (e) {}
+    document.body.removeChild(ta);
+    onDone();
+  }
+
+  var coupletItems = document.querySelectorAll('[data-couplet-item]');
+  coupletItems.forEach(function (item) {
+    var h1 = item.querySelector('.h1');
+    var h2 = item.querySelector('.h2');
+    if (!h1) return;
+    var poetEl = item.querySelector('.poet-meta, .poet-cell');
+    var poetName = poetEl ? poetEl.textContent.split('·')[0].trim() : '';
+    var verseText = h1.textContent.trim() + (h2 ? '\n' + h2.textContent.trim() : '') + (poetName ? '\n— ' + poetName : '');
+
+    var btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'copy-bayt-btn';
+    btn.textContent = 'کپی بیت';
+    btn.setAttribute('aria-label', 'کپی کردن این بیت');
+
+    btn.addEventListener('click', function () {
+      copyText(verseText, function () {
+        btn.textContent = 'کپی شد ✓';
+        btn.classList.add('is-copied');
+        setTimeout(function () {
+          btn.textContent = 'کپی بیت';
+          btn.classList.remove('is-copied');
+        }, 1600);
+      });
+    });
+
+    var target = item.querySelector('.ledger-body') || (item.tagName === 'TR' ? item.querySelector('td:last-child') : item);
+    if (target) target.appendChild(btn);
   });
 })();
 </script>
