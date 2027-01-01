@@ -30,4 +30,20 @@
     <changefreq>monthly</changefreq>
     <priority>0.8</priority>
   </url>
+  <url>
+    <loc>https://bardiakhosravi.ir/shahnameh/rostam-sohrab/</loc>
+    <lastmod>2027-01-01</lastmod>
+  </url>
+  <url>
+    <loc>https://bardiakhosravi.ir/shahnameh/siyavash/</loc>
+    <lastmod>2027-01-01</lastmod>
+  </url>
+  <url>
+    <loc>https://bardiakhosravi.ir/shahnameh/zahhak/</loc>
+    <lastmod>2027-01-01</lastmod>
+  </url>
+  <url>
+    <loc>https://bardiakhosravi.ir/haft-khan/about/</loc>
+    <lastmod>2027-01-01</lastmod>
+  </url>
 </urlset>
